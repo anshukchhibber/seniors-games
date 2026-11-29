@@ -1,5 +1,5 @@
 // Anonymous usage counts, with Umami (https://umami.is): how many people play, and what each visit
-// looks like - which games, which levels, how long, how many slips and hints. No cookies, no names,
+// looks like - which games, how far each grew, how long, how many slips and hints. No cookies, no names,
 // nothing that could identify anyone, and so no consent popup.
 //
 // It only ever runs on the live site (DOMAIN) and only when WEBSITE_ID is filled in: opened from the
@@ -20,7 +20,7 @@
 
   let on = !!WEBSITE_ID && location.hostname === DOMAIN;
   const log = []; // the last events, kept in memory (the playtest reads it; nothing leaves the page)
-  let current = null; // the game being played: { game, level, started, misses, hints, finished }
+  let current = null; // the round being played: { game, level ('step1', 'step2'...), started, misses, hints, finished }
 
   function queued() {
     try {
@@ -81,7 +81,7 @@
   SG.track = {
     log: log,
 
-    // A screen opened: the address after the # is the page, e.g. /#/tilematch/easy
+    // A screen opened: the address after the # is the page, e.g. /#/tilematch
     page: function () {
       const url = '/' + (location.hash || '#/');
       send({ kind: 'page', url: url, title: document.title });
@@ -112,9 +112,9 @@
       current = null;
     },
 
-    // "Play Again" on the finish screen: the same game and level, from the start
-    again: function () {
-      if (current) SG.track.gameStart(current.game, current.level);
+    // "Next" on the finish screen: the same game, its next round (`n` counts the steps up, from 1)
+    round: function (n) {
+      if (current) SG.track.gameStart(current.game, 'step' + n);
     },
 
     // A gentle slip ('miss') or a hint asked for, in the game being played

@@ -1,11 +1,12 @@
 // Screens and navigation.
 //   #/                     home: one big tile per game
 //   #/settings             sound and playing hand
-//   #/wordsearch           play straight away, at the level played last time (Easy the first time).
-//                          The very first time, a "How to play" page with one Start button comes first.
-//   #/wordsearch/levels    choose a level (and "carry on" if a game is under way)
+//   #/language             every language, each in its own script
+//   #/levels               for the family: the level each game has got to, a step easier or harder
+//   #/wordsearch           play. There are no levels to choose: every game starts easy and grows,
+//                          round by round. The very first time, a "How to play" page with one Start
+//                          button comes first.
 //   #/wordsearch/howto     how to play: the same page as the first time, with a Back button
-//   #/wordsearch/easy      play this level
 // Every screen fits the screen exactly: nothing ever scrolls (see fitScreen below).
 // Using the address hash means the browser / tablet Back button always
 // goes to the previous screen instead of leaving the app.
@@ -21,19 +22,8 @@
     return SG.games.filter(function (game) { return game.key === key; })[0];
   }
 
-  // A game's own wording if it has one ("New Puzzle"), otherwise the shared wording ("New Game").
-  function tg(game, suffix, shared) {
-    const own = game.text + '.' + suffix;
-    const args = [SG.has(own) ? own : shared].concat(Array.prototype.slice.call(arguments, 3));
-    return t.apply(null, args);
-  }
-
-  function levelName(game, levelKey) {
-    return game.levelName ? game.levelName(levelKey) : t('level.' + levelKey);
-  }
-
-  // The game being played, if any: { key, levelKey, hash, game, top, stage, levels, resumable, backIsGame }.
-  // While its level page is open the game is only hidden, never thrown away, so "Keep Playing"
+  // The game being played, if any: { key, hash, game, top, stage, page }.
+  // While How to play is open over it, the game is only hidden, never thrown away, so Back
   // brings back exactly the same game.
   let current = null;
 
@@ -41,11 +31,6 @@
   const seenNow = {};
   function seen(key) {
     return !!seenNow[key] || SG.store.get('seen.' + key, '') === '1';
-  }
-
-  function startLevel(key, game) {
-    const last = SG.store.get('last.' + key, '');
-    return game.levels[last] ? last : Object.keys(game.levels)[0];
   }
 
   // ---------- Shared pieces ----------
@@ -87,7 +72,20 @@
   // The game's picture with a drawn hand acting out the move. It plays twice when the page opens,
   // and again whenever the picture is tapped.
   function demo(game, className) {
-    const box = el('div', { class: className + ' demo-run', 'aria-hidden': 'true' }, [game.illustration({ demo: true })]);
+    const picture = game.illustration({ demo: true });
+    // Where the hand reaches below the picture, the picture's frame grows to hold it - so it can
+    // never lie over the words underneath.
+    const hand = picture.querySelector('.demo');
+    if (hand) {
+      const y = parseFloat((/translate\(\S+ (\S+)\)/.exec(hand.getAttribute('transform')) || [])[1]) || 0;
+      const dy = parseFloat(hand.firstChild.style.getPropertyValue('--dy')) || 0;
+      // (and while it moves in: a tapping hand comes in from 8 below its place, a sliding one
+      // from 6 below - see demo-tap and demo-slide in style.css)
+      const enters = hand.firstChild.classList.contains('demo-tap') ? 8 : 6;
+      const bottom = Math.ceil(y + Math.max(0, dy, enters) + 34);
+      if (bottom > 90) picture.setAttribute('viewBox', '0 0 120 ' + bottom);
+    }
+    const box = el('div', { class: className + ' demo-run', 'aria-hidden': 'true' }, [picture]);
     SG.onTap(box, function () {
       box.classList.remove('demo-run');
       box.getBoundingClientRect(); // start the animation again from the beginning
@@ -109,12 +107,11 @@
       ])]);
     });
 
-    // Each language is written in its own script, so its readers can find it whatever is showing now.
-    const language = chooser(t('language'), SG.languages, SG.lang, function (value) {
-      SG.setLang(value);
-      SG.track.event('settings', { what: 'language', value: value });
-      route(); // redraw this page in the new language
-    });
+    // The language in use, by its own name: one tap opens the page of every language
+    const here = SG.language();
+    const language = link({ class: 'btn btn-secondary home-language', href: '#/language', 'aria-label': t('language') + ': ' + here.name }, [
+      SG.icon('globe'), el('span', { class: 'btn-text', lang: here.code, text: here.name })
+    ]);
 
     view.appendChild(el('div', { class: 'home', 'data-fit': '3' }, [
       el('header', { class: 'home-head' }, [
@@ -147,15 +144,83 @@
         SG.track.event('settings', { what: 'hand', value: value });
       });
 
+    // Top-right, where a game keeps How to play: the family's page of each game's level (on a
+    // narrow phone just its picture, like How to play)
+    const levels = gamesWithLevels().length ? link({ class: 'btn btn-secondary bar-help settings-levels', href: '#/levels' },
+      [SG.icon('steps'), el('span', { class: 'btn-text bar-help-text', text: t('levels') })]) : null;
     view.appendChild(el('div', { class: 'screen', 'data-fit': '2' }, [
-      bar(t('settings')),
+      bar(t('settings'), levels),
       el('div', { class: 'settings' }, [sound, hand, el('p', { class: 'settings-note', text: t('settings.privacy') })])
+    ]));
+  }
+
+  function gamesWithLevels() {
+    return SG.games.filter(function (game) { return SG.levelsOf(game.key); });
+  }
+
+  // For the family (from Settings): each game that has levels, the level this tablet has got to,
+  // and a step easier or harder. Players never see this: a game just opens where it was left.
+  function renderLevels() {
+    document.title = t('levels') + ' – ' + t('appName');
+    const rows = gamesWithLevels().map(function (game) {
+      const title = t(game.text + '.title');
+      const total = SG.levelsOf(game.key).length;
+      const where = el('p', { class: 'lv-where', 'aria-live': 'polite' });
+      const easier = SG.iconButton('btn btn-secondary lv-easier', 'minus', t('easier'));
+      const harder = SG.iconButton('btn btn-secondary lv-harder', 'plus', t('harder'));
+      function show() {
+        const at = SG.levelAt(game.key);
+        where.textContent = t('levelOf', at + 1, total);
+        // at either end, its button is not there (but keeps its place, so nothing moves)
+        easier.classList.toggle('lv-off', at === 0);
+        harder.classList.toggle('lv-off', at === total - 1);
+      }
+      function move(by) {
+        SG.setLevel(game.key, SG.levelAt(game.key) + by);
+        show();
+        SG.track.event('settings', { what: 'level', value: game.key + ' ' + (SG.levelAt(game.key) + 1) });
+      }
+      SG.onTap(easier, function () { move(-1); });
+      SG.onTap(harder, function () { move(1); });
+      show();
+      return el('div', { class: 'lv-row', role: 'group', 'aria-label': title }, [
+        el('span', { class: 'lv-art', 'aria-hidden': 'true' }, [game.illustration()]),
+        el('div', { class: 'lv-words' }, [el('h2', { class: 'lv-name', text: title }), where]),
+        el('div', { class: 'lv-buttons' }, [easier, harder])
+      ]);
+    });
+    view.appendChild(el('div', { class: 'screen', 'data-fit': '1' }, [
+      bar(t('levels')),
+      el('div', { class: 'levels' }, rows)
+    ]));
+  }
+
+  // Every language the app speaks, each written in its own script (with its English name under it),
+  // so its readers can find it whatever is showing now. One tap: the whole app is in it.
+  function renderLanguage() {
+    document.title = t('language') + ' – ' + t('appName');
+    const buttons = SG.languages.map(function (pack) {
+      const on = pack.code === SG.lang;
+      const words = [el('span', { class: 'lang-own', lang: pack.code, dir: 'auto', text: pack.name })];
+      if (pack.english !== pack.name) words.push(el('span', { class: 'lang-english', lang: 'en', text: pack.english }));
+      const button = el('button', { class: 'btn lang-choice' + (on ? '' : ' btn-secondary'), type: 'button', 'aria-pressed': String(on) },
+        [SG.icon('check'), el('span', { class: 'lang-name' }, words)]);
+      SG.onTap(button, function () {
+        SG.setLang(pack.code);
+        SG.track.event('settings', { what: 'language', value: pack.code });
+        location.replace('#/'); // straight back to the games, now in this language
+      });
+      return button;
+    });
+    view.appendChild(el('div', { class: 'screen', 'data-fit': '1' }, [
+      bar(t('language')),
+      el('div', { class: 'langs', role: 'group', 'aria-label': t('language') }, buttons)
     ]));
   }
 
   // How to play: a picture with a hand acting out the move, three short lines, and one big button.
   //   'first': the first time a game is opened - "Start" plays it. Never shown by itself again.
-  //   'howto': from the level page's How to play button - "Back" returns there.
+  //   'howto': from the How to play button above a game - "Back" returns to it.
   function introScreen(key, game, mode) {
     const title = t(game.text + '.title');
     document.title = title + ' – ' + t('appName');
@@ -169,7 +234,7 @@
         SG.store.set('seen.' + key, '1');
         route(); // the same address now plays the game
       } else if (howtoFromApp) history.back();
-      else location.hash = '#/' + key + '/levels';
+      else location.hash = '#/' + key;
     });
     return el('div', { class: 'screen', 'data-fit': '4' }, [
       bar(title),
@@ -184,107 +249,46 @@
     ]);
   }
 
-  // "Carry on": shown at the top of the level page when a game is under way.
-  function resumeBox(game, live, progress) {
-    const keep = SG.iconButton('btn btn-lg', 'play', tg(game, 'keep', 'keepPlaying'));
-    const fresh = SG.iconButton('btn btn-secondary', 'fresh', tg(game, 'action', 'newGame'));
-    function backToGame() {
-      if (live.backIsGame) history.back();
-      else location.hash = live.hash;
-    }
-    SG.onTap(keep, backToGame);
-    SG.onTap(fresh, function () {
-      SG.track.gameLeave(true);
-      SG.track.gameStart(live.key, live.levelKey);
-      live.game.newGame(); // the same game, cleared (Colouring Book: the picture made white again)
-      backToGame();
-    });
-    return el('section', { class: 'levels-resume' }, [
-      el('h2', { class: 'levels-resume-title', text: tg(game, 'resumeTitle', 'levels.resumeTitle') }),
-      el('p', { class: 'levels-resume-text', text: tg(game, 'resumeText', 'levels.resumeText', progress) }),
-      el('div', { class: 'panel-actions' }, [keep, fresh])
-    ]);
-  }
-
-  // The level page. `live`: the game under way, hidden underneath while this page shows.
-  function renderLevels(key, game, live) {
+  function renderGame(key, game) {
     const title = t(game.text + '.title');
     document.title = title + ' – ' + t('appName');
-    const last = SG.store.get('last.' + key, '');
-    const progress = live && live.resumable ? live.game.progress() : null;
 
-    const options = Object.keys(game.levels).map(function (levelKey) {
-      const words = [
-        el('span', { class: 'level-name', text: levelName(game, levelKey) }),
-        el('span', { class: 'level-detail', text: game.detail(levelKey) })
-      ];
-      if (progress && levelKey === live.levelKey) words.push(el('span', { class: 'level-last', text: t('levels.playing') }));
-      else if (!progress && levelKey === last) words.push(el('span', { class: 'level-last', text: t('levels.last') }));
-      // The inside is laid out by the card's own size (container queries in style.css): picture
-      // beside the words in a wide card, above them in a tall one, the detail left out in a small one.
-      return link({ class: 'level-btn', href: '#/' + key + '/' + levelKey }, [el('span', { class: 'level-inner' }, [
-        el('span', { class: 'level-pic' }, [game.preview(levelKey)]),
-        el('span', { class: 'level-words' }, words),
-        SG.icon('chevron')
-      ])]);
-    });
-
-    const page = [bar(title)];
-    if (progress) page.push(resumeBox(game, live, progress));
-    page.push(el('div', { class: 'levels-page' + (game.chooser ? ' levels-gallery' : '') }, [
-      el('div', { class: 'levels-head' }, [
-        el('h2', { class: 'levels-title', text: tg(game, 'choose', 'levels.choose') }),
-        link({ class: 'btn btn-secondary levels-howto', href: '#/' + key + '/howto' }, [SG.icon('help'), el('span', { class: 'btn-text', text: t('howto') })])
-      ]),
-      el('div', { class: 'levels', 'data-grid': game.chooser ? '0.8' : '1.3' }, options)
-    ]));
-    return el('div', { class: 'screen levels-screen', 'data-fit': '4' }, page);
-  }
-
-  function renderGame(key, game, levelKey) {
-    const title = t(game.text + '.title');
-    document.title = title + ' – ' + t('appName');
-    SG.store.set('last.' + key, levelKey);
-
-    // Top-right: the level being played, which is also the way to change it.
-    const name = levelName(game, levelKey);
-    const levelLink = link({ class: 'btn btn-secondary bar-level', href: '#/' + key + '/levels', 'aria-label': tg(game, 'bar', 'bar.level', name) },
-      [SG.icon(game.chooser ? 'picture' : 'levels'), el('span', { class: 'bar-level-text', text: name })]);
-    const top = bar(title, levelLink);
+    // Top-right: How to play, any time. The game waits underneath.
+    const help = link({ class: 'btn btn-secondary bar-help', href: '#/' + key + '/howto' },
+      [SG.icon('help'), el('span', { class: 'btn-text bar-help-text', text: t('howto') })]);
+    const top = bar(title, help);
     top.classList.add('bar-playing');
     const stage = el('div', { class: 'stage' });
 
     view.appendChild(top);
     view.appendChild(stage); // must be in the page before mounting so the game can measure the screen
-    current = { key: key, levelKey: levelKey, hash: location.hash, top: top, stage: stage, levels: null };
-    SG.track.gameStart(key, levelKey);
-    current.game = game.mount(stage, levelKey);
+    current = { key: key, hash: location.hash, top: top, stage: stage, page: null };
+    SG.track.gameStart(key, 'step' + (SG.levelAt(key) + 1)); // (the level it opens at)
+    current.game = game.mount(stage);
   }
 
   function destroyCurrent() {
     if (!current) return;
-    SG.track.gameLeave(!!current.game.progress()); // counted only if it was not finished
+    SG.track.gameLeave(current.game.underWay()); // counted only if it was not finished
     current.game.destroy();
     current = null;
   }
 
-  // Opens the level page (or How to play) over the game under way, which is only hidden.
-  function park(game, backIsGame, sub) {
-    if (!current.levels) {
-      current.backIsGame = backIsGame;
-      current.resumable = !!current.game.progress();
+  // Opens How to play over the game under way, which is only hidden.
+  function park(game) {
+    if (!current.page) {
       current.top.hidden = true;
       current.stage.hidden = true;
     } else {
-      view.removeChild(current.levels);
+      view.removeChild(current.page);
     }
-    current.levels = sub === 'howto' ? introScreen(current.key, game, 'howto') : renderLevels(current.key, game, current);
-    view.appendChild(current.levels);
+    current.page = introScreen(current.key, game, 'howto');
+    view.appendChild(current.page);
   }
 
   function unpark() {
-    view.removeChild(current.levels);
-    current.levels = null;
+    view.removeChild(current.page);
+    current.page = null;
     current.top.hidden = false;
     current.stage.hidden = false;
     document.title = t(gameByKey(current.key).text + '.title') + ' – ' + t('appName');
@@ -299,49 +303,88 @@
   let firstRoute = true;
   let lastHash = null;
   let howtoFromApp = false; // How to play was opened from within the app, so Back can go back
+  let homeScrollY = 0;      // how far down the home page was scrolled (on a phone), to come back to
 
   function route() {
-    const hash = location.hash;
+    let hash = location.hash;
+    let parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean);
+    const key = parts[0];
+    const game = gameByKey(key);
+    // The addresses of the old level pages (#/wordsearch/easy, #/colouring/levels...) - from a
+    // bookmark, or a home-screen shortcut - simply open the game.
+    if (game && parts[1] && parts[1] !== 'howto') {
+      history.replaceState(null, '', '#/' + key);
+      hash = location.hash;
+      parts = [key];
+    }
+    const sub = parts[1];
     const cameFrom = lastHash;
     lastHash = hash;
-    const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean);
-    const key = parts[0], sub = parts[1];
-    const game = gameByKey(key);
     if (sub === 'howto') howtoFromApp = cameFrom !== null;
 
     if (current && game && key === current.key) {
-      if (sub === 'levels' || sub === 'howto') {
-        park(game, cameFrom === current.hash, sub);
+      if (sub === 'howto') {
+        park(game);
         return settle();
       }
-      // Back to the game under way (Keep Playing, the tablet's Back button, or its own level)
-      if (current.levels && current.resumable && (hash === current.hash || sub === current.levelKey)) {
+      // Back to the game under way (from How to play, by its Back button or the tablet's)
+      if (current.page && hash === current.hash) {
         unpark();
         return settle();
       }
     }
 
+    if (view.querySelector('.home-scroll')) homeScrollY = window.pageYOffset;
     destroyCurrent();
     view.textContent = '';
     applyAccent(game ? key : null);
 
     if (!game) {
       if (key === 'settings') renderSettings();
+      else if (key === 'language') renderLanguage();
+      else if (key === 'levels') renderLevels();
       else renderHome();
-    } else if (sub === 'levels') view.appendChild(renderLevels(key, game, null));
-    else if (sub === 'howto') view.appendChild(introScreen(key, game, 'howto'));
+    } else if (sub === 'howto') view.appendChild(introScreen(key, game, 'howto'));
     else if (!seen(key)) view.appendChild(introScreen(key, game, 'first'));
-    else if (game.levels[sub]) renderGame(key, game, sub);
-    else if (game.chooser) view.appendChild(renderLevels(key, game, null));
-    else renderGame(key, game, startLevel(key, game));
+    else renderGame(key, game);
     settle();
   }
 
-  // Lays out the tile and level grids for this screen's shape, then - only if the page is still
+  // A home tile must be at least this big (px) to show its picture and name properly: with the
+  // picture above the name, or - a wide, short tile - beside it.
+  const TILE_MIN = { w: 140, h: 124 };
+  const TILE_MIN_WIDE = { w: 250, h: 84 };
+  const SCROLL_TILE = 170; // about how wide a tile is when the home page scrolls
+  const INTRO_ART_MIN = 130; // px. How to play's picture should be at least this tall.
+
+  function tilesBigEnough(tiles) {
+    const r = tiles.firstElementChild.getBoundingClientRect();
+    return (r.width >= TILE_MIN.w && r.height >= TILE_MIN.h) ||
+      (r.width >= TILE_MIN_WIDE.w && r.height >= TILE_MIN_WIDE.h && r.width >= 2 * r.height);
+  }
+
+  // The home page as a page that scrolls (a phone), or as one screen (everything bigger).
+  function homeScrolls(home, on) {
+    const tiles = home.querySelector('.tiles');
+    const foot = home.querySelector('.home-foot');
+    view.parentNode.classList.toggle('app-scroll', on);
+    home.classList.toggle('home-scroll', on);
+    // The language: above the tiles when the page scrolls (it is seen first), below them otherwise.
+    // Only moved when it has to be, so a button being pressed is never pulled from under a finger.
+    const above = foot.nextElementSibling === tiles;
+    if (on && !above) home.insertBefore(foot, tiles);
+    else if (!on && above) home.appendChild(foot);
+  }
+
+  // Lays out the home page's tiles for this screen's shape, then - only if the page is still
   // too big - takes away extras step by step (SG.fitSteps). Runs when a screen opens and when the
   // tablet is turned; never in the middle of play.
   function fitScreen() {
     const shown = function (node) { return !node.closest('[hidden]'); };
+    const home = view.querySelector('.home');
+    const scrolledTo = window.pageYOffset; // (laying the home page out again must not lose the place)
+    if (home) homeScrolls(home, false);
+    else view.parentNode.classList.remove('app-scroll');
     const grids = [].slice.call(view.querySelectorAll('[data-grid]')).filter(shown);
     function layoutGrids() {
       grids.forEach(function (grid) {
@@ -352,12 +395,70 @@
       });
     }
     layoutGrids();
-    [].slice.call(view.querySelectorAll('[data-fit]')).filter(shown).forEach(SG.fitSteps);
+    // A long "How to play" (Tamil's எப்படி விளையாடுவது) on a very narrow phone: just its ? picture,
+    // rather than spilling off the screen (its words are still read out). The same for Levels on
+    // the Settings page, when it would squeeze the page's title into it.
+    [].slice.call(view.querySelectorAll('.bar-help')).filter(shown).forEach(function (help) {
+      const words = help.querySelector('.bar-help-text');
+      const title = help.parentNode.querySelector('.bar-title');
+      const was = words.classList.contains('is-tucked');
+      words.classList.remove('is-tucked');
+      const squeezed = !!title && title.offsetWidth > 2 && title.scrollWidth > title.clientWidth + 1; // (a title hidden while playing is 1px)
+      const spills = squeezed || help.scrollWidth > help.clientWidth + 1 || help.getBoundingClientRect().right > window.innerWidth + 1;
+      words.classList.toggle('is-tucked', spills);
+      // (and if even that leaves the title no room - large text on a phone - the title is only
+      // read out, as it is while playing)
+      if (title && title.offsetWidth > 2) {
+        title.classList.remove('is-tucked');
+        title.classList.toggle('is-tucked', spills && title.scrollWidth > title.clientWidth + 1);
+      }
+      if (spills !== was && current && current.top === help.parentNode) current.game.resize();
+    });
+    [].slice.call(view.querySelectorAll('[data-fit]')).filter(shown).forEach(function (root) {
+      // How to play: its picture says more than its heading or a third line of help. If the
+      // words have squeezed the picture small, those go first (never the two lines of help).
+      const art = root.querySelector('.intro-art');
+      SG.fitSteps(root, art && function () {
+        return SG.overflows(root) || (art.clientHeight < INTRO_ART_MIN && !root.classList.contains('fit-3'));
+      });
+    });
+    // The family's Levels page, with many games on a small screen: the page scrolls (as Home does
+    // on a phone) rather than squeezing the rows
+    if (view.querySelector('.levels') && SG.overflows()) view.parentNode.classList.add('app-scroll');
     layoutGrids();
+    SG.fitWords(view.querySelectorAll('.tile-title'), '.tile'); // a long name stays inside its tile
+    SG.fitWords(view.querySelectorAll('.lv-buttons .btn-text'), '.btn');
+
+    // A phone: the tiles would be too small to see or press. Big tiles, and the page scrolls.
+    if (home && (SG.overflows() || !tilesBigEnough(home.querySelector('.tiles')))) {
+      SG.fitSteps(home, function () { return false; }); // (takes the steps away again)
+      homeScrolls(home, true);
+      const tiles = home.querySelector('.tiles');
+      tiles.style.setProperty('--cols', SG.clamp(Math.round(tiles.clientWidth / SCROLL_TILE), 1, 5));
+      SG.fitWords(view.querySelectorAll('.tile-title'), '.tile');
+      if (scrolledTo) window.scrollTo(0, scrolledTo);
+    }
+  }
+
+  // The frame is as tall as the visible screen. Phones that do not know the "dvh" unit (older
+  // iPhones and Android browsers) would hide the bottom row behind the browser's own bar, so
+  // there the height is measured instead.
+  if (!(window.CSS && CSS.supports && CSS.supports('height', '100dvh'))) {
+    const measure = function () { document.documentElement.style.setProperty('--frame-h', window.innerHeight + 'px'); };
+    window.addEventListener('resize', measure);
+    measure();
   }
 
   let fitTimer = null;
+  let fitWidth = window.innerWidth, fitHeight = window.innerHeight;
   window.addEventListener('resize', function () {
+    // While the home page scrolls, the browser's own bar slides away and back (a little more or
+    // less height, the same width): nothing to lay out again, and the page must not jump under
+    // the finger.
+    const scrolling = view.parentNode.classList.contains('app-scroll');
+    if (scrolling && window.innerWidth === fitWidth && Math.abs(window.innerHeight - fitHeight) < 150) return;
+    fitWidth = window.innerWidth;
+    fitHeight = window.innerHeight;
     clearTimeout(fitTimer);
     fitTimer = setTimeout(fitScreen, 120);
   });
@@ -366,6 +467,8 @@
     SG.track.page();
     window.scrollTo(0, 0);
     fitScreen();
+    // Back on a home page that scrolls (a phone): just where it was left, not back at the top
+    if (view.querySelector('.home-scroll')) window.scrollTo(0, homeScrollY);
     // Tell screen readers a new screen has opened (but leave focus alone on first load).
     if (!firstRoute) {
       const heading = [].slice.call(view.querySelectorAll('h1')).filter(function (h) { return !h.closest('[hidden]'); })[0];
@@ -386,7 +489,7 @@
   document.addEventListener('pointerdown', function (e) {
     if (!e.target.closest) return;
     // `.pressable` is how a game marks its own big buttons (tiles, pads, swatches...).
-    const pressed = e.target.closest('.tile, .btn, .level-btn, .pressable');
+    const pressed = e.target.closest('.tile, .btn, .pressable');
     if (!pressed) return;
     const since = Date.now();
     pressed.classList.add('is-pressed');
@@ -415,5 +518,25 @@
 
   applyHand();
   window.addEventListener('hashchange', route);
-  route();
+
+  // Each script's letters come in a font of their own, and they are a different size from the
+  // stand-in the browser shows first - so the first page waits (a moment at most) for its
+  // language's letters, and is laid out with them. A font that arrives later (after a change of
+  // language) has the page measured again - but never a game already being played.
+  if (document.fonts && document.fonts.load) {
+    const letters = [SG.t('appName'), SG.t('home'), SG.t('howto'), SG.t('language')].join(' ');
+    Promise.race([
+      Promise.all(['500', '700', '800'].map(function (w) { return document.fonts.load(w + ' 20px "Baloo 2"', letters); })),
+      new Promise(function (resolve) { setTimeout(resolve, 1500); })
+    ]).then(route, route);
+    document.fonts.addEventListener && document.fonts.addEventListener('loadingdone', function () {
+      clearTimeout(fitTimer);
+      fitTimer = setTimeout(function () {
+        fitScreen();
+        if (current && !current.page && !current.game.underWay()) current.game.resize();
+      }, 60);
+    });
+  } else {
+    route();
+  }
 })(window.SG);

@@ -34,8 +34,8 @@
     ] },
     hot: { en: 'Hot', hi: 'गरम', sign: '🔥', scene: 'hot', items: [
       ['☕', 'Cup of tea', 'चाय'], ['🔥', 'Fire', 'आग'], ['☀️', 'Sun', 'सूरज'], ['🍲', 'Hot soup', 'गरम सूप'],
-      ['🕯️', 'Candle', 'मोमबत्ती'], ['🥘', 'Hot curry', 'गरम सब्ज़ी'], ['🌶️', 'Chilli', 'मिर्च']
-    ] },
+      ['🕯️', 'Candle', 'मोमबत्ती'], ['🥘', 'Hot curry', 'गरम सब्ज़ी']
+    ] }, // (not chilli: it is spicy - तीखा - not hot - गरम)
     cold: { en: 'Cold', hi: 'ठंडा', sign: '❄️', scene: 'cold', items: [
       ['🧊', 'Ice', 'बर्फ़'], ['🍦', 'Ice cream', 'आइसक्रीम'], ['⛄', 'Snowman', 'बर्फ़ का पुतला'],
       ['🍧', 'Ice gola', 'बर्फ़ का गोला'], ['🏔️', 'Snowy mountain', 'बर्फ़ीला पहाड़'], ['❄️', 'Snowflake', 'बर्फ़ का फाहा'],
@@ -57,9 +57,11 @@
       ['🍳', 'Frying pan', 'कड़ाही'], ['🥄', 'Spoon', 'चम्मच'], ['🍽️', 'Plate', 'थाली'], ['🧂', 'Salt', 'नमक'],
       ['🥣', 'Bowl', 'कटोरी'], ['🔪', 'Knife', 'चाकू'], ['☕', 'Cup', 'कप']
     ] },
+    // (no sacred symbol is ever a piece to sort - not Om, not prayer beads: the offerings, the
+    // lamp and the bell are everyday puja things - docs/research/levels-research-2026-11.md)
     puja: { en: 'Puja', hi: 'पूजा', sign: '🔔', scene: 'plain', tint: '#FFE9B8', items: [
-      ['🔔', 'Bell', 'घंटी'], ['🌺', 'Flower', 'फूल'], ['🕉️', 'Om', 'ॐ'], ['🙏', 'Folded hands', 'प्रणाम'],
-      ['📿', 'Mala', 'माला'], ['🥥', 'Coconut', 'नारियल'], ['🌼', 'Marigold', 'गेंदा'], ['🪔', 'Diya', 'दीया', true],
+      ['🔔', 'Bell', 'घंटी'], ['🌺', 'Flower', 'फूल'], ['🙏', 'Folded hands', 'प्रणाम'],
+      ['🥥', 'Coconut', 'नारियल'], ['🌼', 'Marigold', 'गेंदा'], ['🪔', 'Diya', 'दीया', true],
       ['🛕', 'Temple', 'मंदिर', true]
     ] },
     clothes: { en: 'Clothes', hi: 'कपड़े', sign: '👕', scene: 'plain', tint: '#E6E0F7', items: [
@@ -69,19 +71,13 @@
     ] }
   };
 
-  // Which groups are sorted against each other, per level: the clearest pairs first. Nothing in a
-  // set belongs to two of its groups.
-  const SETS = {
-    easy: [['land', 'water'], ['hot', 'cold'], ['clothes', 'fruit'], ['land', 'sky']],
-    medium: [['fruit', 'veg'], ['kitchen', 'puja'], ['water', 'sky'], ['clothes', 'kitchen']],
-    hard: [['fruit', 'veg', 'sweet'], ['land', 'water', 'sky'], ['kitchen', 'puja', 'clothes']]
-  };
+  // Things that could just as well go in another group's basket, so a level never has both
+  // baskets: a thali and a katori are used in puja too; nimbu is bought with the vegetables; a
+  // crab walks on land. (A picture that is in two groups, like the coconut, is never dealt with
+  // both of them either.) tests/check-levels.mjs checks every level against this.
+  const ALSO = { Plate: ['puja'], Bowl: ['puja'], Lemon: ['veg'], Crab: ['land'] };
 
-  const LEVELS = {
-    easy: { baskets: 2, things: 6 },
-    medium: { baskets: 2, things: 10 },
-    hard: { baskets: 3, things: 12 }
-  };
+  // The levels - which baskets, and which pictures in what order - are in js/levels/sorting.js.
 
   const TAP_SLOP = 14;        // px. A press that moves less than this is a tap, not a slide.
   const DROP_SLACK = 48;      // px. Letting go this close to a basket still counts as in it.
@@ -115,39 +111,40 @@
   const MAX_CARD = 200;
   const GAP = 16;
 
-  function mount(stage, levelKey) {
-    const level = LEVELS[levelKey];
+  function mount(stage) {
     const t = SG.t;
     const timers = SG.timers();
+    const ramp = SG.levels('sorting');
+    // Help that comes by itself when someone is stuck (js/help.js), always about the next picture:
+    //   1. a soft glow on it (or, once it is picked up, on the baskets)
+    //   2. it is picked up, and a dashed ring is round its basket
+    //   3. the hand points at its basket, and the status line says where it goes
+    const help = SG.helper('sorting', { stage: stage, cues: [nudge, pointTo, together], clear: clearCues });
 
-    let groups, queue, dealt, placed, selected, busy, settledAt, done, lastSet, slotCount;
+    let level, groups, queue, dealt, placed, selected, busy, settledAt, done, slotCount;
     let layoutEl, table, statusEl, slots, baskets;
     let drag = null;
 
     function name(item) {
-      return item[SG.lang === 'hi' ? 2 : 1];
+      return SG.name({ en: item[1], hi: item[2] });
     }
 
     function groupName(key) {
-      return GROUPS[key][SG.lang] || GROUPS[key].en;
+      return SG.name(GROUPS[key]);
     }
 
+    // The level's baskets, and its pictures in the order they come onto the table (a picture this
+    // tablet cannot draw is left out).
     function deal() {
-      const sets = SETS[levelKey].filter(function (s) { return s.join() !== lastSet; });
-      groups = sets[SG.rand(sets.length)];
-      lastSet = groups.join();
-      // Deal from each basket's pile in turn, so the baskets get about the same number each (and if
-      // one pile runs short on this tablet, the others make up the number).
-      const piles = groups.map(function (key) {
-        return SG.shuffle(GROUPS[key].items.filter(function (item) { return canShow(item) && item[0] !== GROUPS[key].sign; }))
-          .map(function (item) { return { item: item, group: key }; });
+      groups = level.baskets;
+      queue = [];
+      level.things.forEach(function (thing) {
+        groups.forEach(function (key) {
+          GROUPS[key].items.forEach(function (item) {
+            if (item[1] === thing && canShow(item)) queue.push({ item: item, group: key });
+          });
+        });
       });
-      const all = [];
-      for (let i = 0; all.length < level.things && piles.some(function (p) { return p.length; }); i++) {
-        const pile = piles[i % piles.length];
-        if (pile.length) all.push(pile.shift());
-      }
-      queue = SG.shuffle(all);
     }
 
     function render() {
@@ -206,6 +203,13 @@
       const fit = cardSize();
       table.style.setProperty('--card', Math.max(fit.size, SMALLEST_CARD) + 'px');
       table.style.setProperty('--cols', fit.cols);
+      fitNames();
+    }
+
+    // Long names stay inside their card or basket (SG.fitWords)
+    function fitNames() {
+      SG.fitWords(table.querySelectorAll('.so-card-name'), '.so-card');
+      SG.fitWords(layoutEl.querySelectorAll('.so-basket-name'), '.so-basket');
     }
 
     function makeCard(entry) {
@@ -234,6 +238,7 @@
         slot.card = makeCard(queue[dealt++]);
         slot.card.slot = slot;
         slot.el.appendChild(slot.card.el);
+        if (table.style.getPropertyValue('--card')) SG.fitWords([slot.card.el.querySelector('.so-card-name')], '.so-card');
       });
     }
 
@@ -245,10 +250,47 @@
       baskets.forEach(function (b) { b.button.classList.remove('so-hint', 'so-nope'); });
     }
 
+    // ----- Help that comes by itself -----
+
+    // The picture help is about: the one picked up, or the first on the table
+    function helpCard() {
+      return selected || cardsOnTable()[0] || null;
+    }
+    function basketFor(card) {
+      return baskets.filter(function (b) { return b.key === card.entry.group; })[0];
+    }
+    function clearCues() {
+      if (!table) return;
+      cardsOnTable().forEach(function (c) { c.el.classList.remove('cue-look'); });
+      baskets.forEach(function (b) { b.button.classList.remove('cue-look', 'cue-here', 'so-hint'); });
+    }
+    function nudge() {
+      const card = helpCard();
+      if (!card) return;
+      if (selected) baskets.forEach(function (b) { b.button.classList.add('cue-look'); });
+      else card.el.classList.add('cue-look');
+    }
+    function pointTo() {
+      const card = helpCard();
+      if (!card) return;
+      if (selected !== card) select(card, true);
+      basketFor(card).button.classList.add('cue-here');
+    }
+    function together() {
+      const card = helpCard();
+      if (!card) return;
+      if (selected !== card) select(card, true);
+      const right = basketFor(card);
+      right.button.classList.add('so-hint');
+      statusEl.textContent = t('so.reveal', name(card.entry.item), groupName(right.key));
+      SG.track.count('hint');
+    }
+
     // Tapping a picture picks it up: it lifts and gets a thick outline, and the status line
     // says what to do next. Tapping it again changes nothing (so a double tap is harmless).
-    function select(card) {
+    function select(card, byHelp) {
       if (done || busy) return;
+      if (!byHelp) help.busy();
       if (selected !== card) {
         if (selected) selected.el.classList.remove('so-selected');
         clearHints();
@@ -288,13 +330,12 @@
         } else {
           basket.button.classList.add('so-nope');
         }
-        if (card.tries === 1 && baskets.length > 1) {
+        // The first time: which basket it is not. The second time for the same picture: the hand.
+        if (card.tries === 1) {
           statusEl.textContent = t('so.wrong', name(item), groupName(basket.key));
+          help.miss();
         } else {
-          const right = baskets.filter(function (b) { return b.key === card.entry.group; })[0];
-          right.button.classList.add('so-hint');
-          statusEl.textContent = t('so.reveal', name(item), groupName(right.key));
-          SG.track.count('hint');
+          help.show(3);
         }
         return;
       }
@@ -314,6 +355,7 @@
         if (!SG.reducedMotion()) basket.button.classList.add('so-wobble');
         placed++;
         busy = false;
+        help.progress();
         if (byTap) settledAt = Date.now(); // a quick second tap on that basket is an accident, not the next answer
         const left = queue.length - placed;
         if (left === 0) {
@@ -402,21 +444,23 @@
     }
 
     function showWin() {
+      ramp.finished(help.stop()); // (how it went: on, the same again, or a step back)
       const trophies = el('div', { class: 'so-trophies panel-trophies', 'aria-hidden': 'true' }, baskets.map(function (b) {
         return el('div', { class: 'so-trophy' }, [
           el('span', { class: 'so-trophy-name', text: groupName(b.key) }),
           el('span', { class: 'so-trophy-pics', text: b.contents.textContent })
         ]);
       }));
-      const panel = SG.winPanel(t('so.win', queue.length), trophies, newGame, '#/sorting/levels');
+      const panel = SG.winPanel(t('so.win', queue.length), trophies, nextRound, { next: t('so.next') });
       stage.textContent = '';
       table = null;
       stage.appendChild(panel);
       panel.querySelector('.panel-title').focus();
     }
 
-    function newGame() {
+    function startRound() {
       timers.clear();
+      level = ramp.now();
       deal();
       dealt = 0;
       placed = 0;
@@ -435,21 +479,29 @@
       fillTable();
       statusEl.textContent = t('so.start');
       layout();
+      // The first time the game starts, or a level brings in a third basket: the first pictures
+      // come with the help already showing
+      const before = ramp.levels[ramp.index() - 1];
+      help.start(ramp.index(), ramp.fresh() && (!before || level.baskets.length > before.baskets.length));
+    }
+
+    function nextRound() {
+      ramp.next();
+      startRound();
     }
 
     window.addEventListener('resize', layout);
-    newGame();
+    startRound();
 
     return {
-      newGame: newGame,
       resize: layout,
-      progress: function () {
-        return done || !placed ? null : t('so.progress', placed, queue.length);
-      },
+      underWay: function () { return !done && placed > 0; },
       destroy: function () {
         timers.clear();
+        help.stop();
         window.removeEventListener('resize', layout);
       },
+      help: help, // for the playtest
       // for the playtest: jump to the finish screen
       finish: function () {
         timers.clear();
@@ -458,6 +510,10 @@
           b.contents.appendChild(el('span', { text: entry.item[0] }));
         });
         showWin();
+      },
+      step: function (i) {
+        ramp.set(i);
+        startRound();
       }
     };
   }
@@ -490,24 +546,12 @@
     ];
   }
 
-  function preview(levelKey) {
-    // Dots for the things to sort, above a basket for each group.
-    const things = el('div', { class: 'level-art-things' });
-    for (let i = 0; i < LEVELS[levelKey].things; i++) things.appendChild(el('span'));
-    const row = el('div', { class: 'level-art-baskets' });
-    for (let i = 0; i < LEVELS[levelKey].baskets; i++) row.appendChild(basketArt());
-    return el('div', { class: 'level-art level-art-so', 'aria-hidden': 'true' }, [things, row]);
-  }
-
   SG.registerGame({
     key: 'sorting',
     text: 'so',
-    levels: LEVELS,
     mount: mount,
-    illustration: illustration,
-    preview: preview,
-    detail: function (levelKey) { return SG.t('so.level', LEVELS[levelKey].baskets, LEVELS[levelKey].things); }
+    illustration: illustration
   });
 
-  SG.sorting = { groups: GROUPS, sets: SETS }; // for the playtest's answer key
+  SG.sorting = { groups: GROUPS, also: ALSO }; // for the playtest's answer key and tests/check-levels.mjs
 })(window.SG);

@@ -1,524 +1,93 @@
-// Every word the player reads, in each language.  SG.t('ws.found', 2, 6) -> "Found 2 of 6 words"
-// Entries are plain strings, lists, or small functions when a sentence needs numbers or names.
+// Every language the app speaks.  SG.t('ws.found', 2, 6) -> "2 of 6 found"
 //
-// Hindi notes: the polite -इए forms are used throughout; "pair" is always जोड़ी (feminine);
-// sentences are phrased so they never depend on the gender of a picture's name.
+// Each language is one file in js/lang/ - copy one to add another (see README, "Add a language").
+// A language file calls SG.addLanguage({...}) with:
+//   code, name    its code ('pa') and its name in its own script ('ਪੰਜਾਬੀ'), as its readers look for it
+//   english       its name in English (for the family, and the playtest)
+//   script        how it is written: 'latn', 'deva', 'guru', 'taml', 'arab'... (js/scripts.js)
+//   pictures      Tile Match's pictures: 'indian' or 'classic'
+//   digits        (if the language's readers use them every day) its own 0-9, for numbers the player
+//                 reads: Bengali, Marathi, Gujarati and Urdu (docs/research/levels-research-2026-11.md)
+//   strings       every phrase the player reads: plain strings, lists, or small functions when a
+//                 sentence needs numbers or names. Anything missing is shown in English.
+//   names         the games' pictures and things, by their English name ('Mango': 'ਅੰਬ').
+//                 (English and Hindi have theirs beside each picture, in the game's own file.)
+//   themes        the word search topics (English and Hindi: js/words.js)
+//   notes, lyrics the harmonium's sargam and the songs' syllables, in this script (a language
+//                 written like Hindi uses Hindi's)
+//   letters       (if needed) the consonants that fill the word search's empty squares, when the
+//                 language uses letters its script's usual list leaves out (Marathi's ळ)
+// `node tests/check-languages.mjs` says what a language file is missing.
 (function (SG) {
   'use strict';
 
-  const STRINGS = {
-    en: {
-      appName: 'Sunny Games',
-      home: 'Home',
-      language: 'Language',
-      sound: 'Sound', on: 'On', off: 'Off',
-      hand: 'Playing hand', left: 'Left', right: 'Right',
-      'levels.choose': 'Choose a level',
-      'levels.last': 'Last time',
-      'levels.playing': 'Playing now',
-      'levels.resumeTitle': 'Your game is waiting',
-      'levels.resumeText': function (progress) { return progress; },
-      'bar.level': function (name) { return 'Level: ' + name + '. Change the level'; },
-      settings: 'Settings',
-      start: 'Start',
-      back: 'Back',
-      howto: 'How to play',
-      'level.easy': 'Easy', 'level.medium': 'Medium', 'level.hard': 'Hard',
-      keepPlaying: 'Keep Playing',
-      wellDone: 'Well done!',
-      playAgain: 'Play Again',
-      changeLevel: 'Change Level',
-      newGame: 'New Game',
+  const PACKS = {};
+  SG.languages = []; // in the order they load: the order they are offered in
 
-      'ws.title': 'Word Search',
-      'ws.action': 'New Puzzle',
-      'ws.howto': [
-        'Slide your finger along a word.',
-        'Or tap its first letter, then its last.'
-      ],
-      'ws.level.easy': '5 words',
-      'ws.level.medium': '6 words, some slanting',
-      'ws.level.hard': '8 words, any way round',
-      'ws.list': 'Words to find',
-      'ws.trophies': 'Words you found',
-      'ws.grid': 'Letter grid. Arrow keys move. Press Enter on the first letter of a word, then on its last letter.',
-      'ws.hint': 'Hint',
-      'ws.foundNote': ' (found)',
-      'ws.found': function (n, total) { return n + ' of ' + total + ' found'; },
-      'ws.lookFor': function (word) { return 'Look for ' + word + '.'; },
-      'ws.first': function (letter) { return 'First letter: ' + letter + '. Now the last.'; },
-      'ws.foundWord': function (word, left) { return word + '! ' + left + ' to go.'; },
-      'ws.foundLast': function (word) { return word + '! All found!'; },
-      'ws.win': function (total) { return 'All ' + total + ' words found.'; },
-      'ws.progress': function (n, total) { return n + ' of ' + total + ' words found.'; },
-
-      'tm.title': 'Tile Match',
-      'tm.howto': [
-        'Find two pictures that are the same.',
-        'Tap one, then the other.'
-      ],
-      'tm.matched': 'matched',
-      'tm.start': 'Tap two that are the same.',
-      'tm.first': function (name) { return name + '. Find the other one.'; },
-      'tm.match': function (name, left) { return 'Yes! ' + left + ' to go.'; },
-      'tm.matchLast': 'All matched!',
-      'tm.win': function (n) { return 'You matched all ' + n + '.'; },
-      'tm.progress': function (n, total) { return n + ' of ' + total + ' matched.'; },
-
-      'nh.title': 'Number Hunt',
-      'nh.howto': [
-        'Tap the kites in order: 1, 2, 3…',
-        'Stuck? Press “Show Me”.'
-      ],
-      'nh.level': function (n) { return '1 to ' + n; },
-      'nh.find': 'Find',
-      'nh.hint': 'Show Me',
-      'nh.board': 'Kites',
-      'nh.doneTile': function (n) { return n + ', found'; },
-      'nh.start': function (total) { return 'Start with 1.'; },
-      'nh.good': function (done, total) { return 'Good! ' + done + ' of ' + total + '.'; },
-      'nh.other': function (tapped, next) { return 'That is ' + tapped + '. Find ' + next + '.'; },
-      'nh.hintMsg': function (next) { return next + ' is circled.'; },
-      'nh.last': function (total) { return 'All found!'; },
-      'nh.win': function (total) { return 'You found 1 to ' + total + '.'; },
-      'nh.progress': function (done, total) { return done + ' of ' + total + ' found.'; },
-
-      'pt.title': 'Repeat the Pattern',
-      'pt.howto': [
-        'Press “Watch”. The pads light up, one after another.',
-        'Then tap them in the same order.'
-      ],
-      'pt.level.easy': '4 pads, 2 to 5 steps',
-      'pt.level.medium': '4 pads, 3 to 6 steps',
-      'pt.level.hard': '6 pads, 3 to 7 steps',
-      'pt.board': 'Pads',
-      'pt.watch': 'Watch',
-      'pt.watchAgain': 'Watch Again',
-      'pt.start': 'Press “Watch”.',
-      'pt.watching': 'Watch…',
-      'pt.yourTurn': function (n) { return 'Your turn: ' + n + ' steps.'; },
-      'pt.step': function (k, n) { return 'Good! ' + k + ' of ' + n + '.'; },
-      'pt.slip': 'Not quite. Watch again.',
-      'pt.roundDone': function (next) { return 'Well done! Now ' + next + ' steps.'; },
-      'pt.last': function (n) { return 'Well done! That was the last.'; },
-      'pt.win': function (n) { return 'You remembered them all, up to ' + n + ' steps.'; },
-      'pt.progress': function (n) { return 'On a pattern of ' + n + '.'; },
-
-      'so.title': 'Sort into Baskets',
-      'so.howto': [
-        'Tap a picture, then its basket.',
-        'Or slide it in.'
-      ],
-      'so.level': function (baskets, things) { return baskets + ' baskets, ' + things + ' pictures'; },
-      'so.baskets': 'Baskets',
-      'so.table': 'Pictures',
-      'so.start': 'Tap a picture, then its basket.',
-      'so.pick': function (item) { return item + '. Now tap its basket.'; },
-      'so.tapFirst': 'First tap a picture.',
-      'so.wrong': function (item, basket) { return 'Not in ' + basket + '. Try another.'; },
-      'so.reveal': function (item, basket) { return item + ' goes in ' + basket + '. See the hand.'; },
-      'so.good': function (item, basket, left) { return 'Yes! ' + left + ' to go.'; },
-      'so.last': function (item, basket) { return 'All sorted!'; },
-      'so.win': function (n) { return 'All ' + n + ' sorted.'; },
-      'so.progress': function (n, total) { return n + ' of ' + total + ' sorted.'; },
-
-      'col.title': 'Colouring Book',
-      'col.choose': 'Choose a picture',
-      'col.howto': [
-        'Choose a colour.',
-        'Tap part of the picture.'
-      ],
-      'col.detail': function (n) { return n + ' parts to colour.'; },
-      'col.started': 'Carries on.',
-      'col.picture': 'Picture. Each part is a button.',
-      'col.palette': 'Colours',
-      'col.part': function (n) { return 'Part ' + n; },
-      'col.colour': function (name) { return name + '. Tap the picture.'; },
-      'col.undo': 'Undo',
-      'col.undone': 'Taken back.',
-      'col.nothingToUndo': 'Nothing to take back.',
-      'col.finish': 'I’m Finished',
-      'col.empty': 'Tap the picture first.',
-      'col.doneTitle': 'Beautiful!',
-      'col.doneText': function (name) { return 'Saved. Come back any time.'; },
-      'col.keep': 'Keep Colouring',
-      'col.another': 'Choose Another Picture',
-      'col.action': 'Start Again',
-      'col.bar': function (name) { return 'Picture: ' + name + '. Choose another picture'; },
-      'col.resumeTitle': 'Your picture is kept',
-      'col.resumeText': function (progress) { return progress + ' It is kept.'; },
-      'col.progress': function (n) { return n + (n === 1 ? ' part' : ' parts') + ' coloured.'; },
-
-      'hm.title': 'Harmonium',
-      'hm.howto': [
-        'Press a key and hold it to play.',
-        'For a song, press the key with the hand on it.'
-      ],
-      'hm.level.free': 'Play freely',
-      'hm.detail.free': 'Any key, any time.',
-      'hm.board': 'Harmonium keys',
-      'hm.listen': 'Listen',
-      'hm.free': 'Press any key.',
-      'hm.start': 'Press the key with the hand.',
-      'hm.other': 'Try the key with the hand.',
-      'hm.listening': 'Listen…',
-      'hm.yourTurn': 'Your turn.',
-      'hm.last': 'You played the whole song!',
-      'hm.win': function (song) { return 'You played ' + song + '.'; },
-      'hm.progress': function (song) { return song + ' is not finished yet.'; },
-
-      'rg.title': 'Rangoli Mirror',
-      'rg.choose': 'Choose a rangoli',
-      'rg.howto': [
-        'Choose a colour and a shape.',
-        'Tap the floor. It repeats all round.'
-      ],
-      'rg.detail': function (n) { return 'Each mark goes round ' + n + ' times, mirrored.'; },
-      'rg.board': 'Rangoli floor. Arrow keys move round the dots; Enter makes a mark.',
-      'rg.shapes': 'Shapes',
-      'rg.status': function (colour, shape) { return colour + ' ' + shape.toLowerCase() + '. Tap the floor.'; },
-      'rg.empty': 'Tap the floor first.',
-      'rg.doneText': 'Saved. Come back any time.',
-      'rg.keep': 'Keep Going',
-      'rg.another': 'Choose Another',
-      'rg.action': 'Start Again',
-      'rg.bar': function (name) { return 'Rangoli: ' + name + '. Choose another'; },
-      'rg.resumeTitle': 'Your rangoli is kept',
-      'rg.resumeText': function (progress) { return progress + ' It is kept.'; },
-      'rg.progress': 'You have started a rangoli here.',
-
-      'dy.title': 'Diya Trail',
-      'dy.howto': [
-        'Slide your finger along the dots.',
-        'Reach a diya and it lights.'
-      ],
-      'dy.level.easy': '4 diyas',
-      'dy.level.medium': '6 diyas, bendy paths',
-      'dy.level.hard': '8 diyas, twisty and narrow',
-      'dy.board': 'Night sky with diyas. Press Enter to light the next dot.',
-      'dy.start': 'Slide along the dots.',
-      'dy.lit': function (n, total) { return 'Lovely! ' + n + ' of ' + total + ' lit.'; },
-      'dy.last': 'Every diya is lit!',
-      'dy.win': function (n) { return 'You lit all ' + n + ' diyas.'; },
-      'dy.progress': function (n, total) { return n + ' of ' + total + ' diyas lit.'; },
-      'tm.level.easy': 'Pairs, 8 pictures',
-      'tm.level.medium': 'Pairs, 12 pictures',
-      'tm.level.hard': 'Threes, 12 pictures',
-      'tm.board': 'Pictures',
-      'tm.start3': 'Tap three that are the same.',
-      'tm.first3': function (name) { return name + '. Find two more.'; },
-      'tm.oneMore': function (name) { return name + '. One more.'; },
-      'tm.notSame': 'Not the same. Try again.',
-      'hm.level.birthday': 'Happy Birthday',
-      'hm.level.aarti': 'Om Jai Jagdish Hare',
-      'hm.level.raghupati': 'Raghupati Raghav',
-      'hm.level.anthem': 'Jana Gana Mana',
-      'hm.detail.birthday': 'For every birthday.',
-      'hm.detail.aarti': 'The aarti.',
-      'hm.detail.raghupati': 'The bhajan.',
-      'hm.detail.anthem': 'The short version.',
-      'hm.low': 'low',
-      'hm.high': 'high',
-      'hm.komal': 'komal',
-      'hm.tivra': 'tivra',
-      'hm.follow': 'Good! Follow the hand.',
-      'hm.lineDone': function (k, total) { return 'Lovely! Line ' + k + ' of ' + total + '.'; },
-      'ch.title': 'Making Chai',
-      'ch.choose': 'Choose a recipe',
-      'ch.howto': [
-        'Tap the step that comes first.',
-        'Then the next one.'
-      ],
-      'ch.detail': function (n) { return n + ' steps'; },
-      'ch.row': 'In order',
-      'ch.pile': 'Steps',
-      'ch.start': 'What comes first?',
-      'ch.next': 'Good! What comes next?',
-      'ch.notYet': 'Not yet. Try another.',
-      'ch.hint': 'This one! See the hand.',
-      'ch.last': function (r) { return r + ' is ready!'; },
-      'ch.win': function (r) { return r + ' is ready. Enjoy!'; },
-      'ch.progress': function (n, total) { return n + ' of ' + total + ' steps done.'; },
-      'photo.open': 'Photo with it',
-      'photo.take': 'Take photo',
-      'photo.save': 'Save',
-      'photo.again': 'Again',
-      'photo.smile': 'Smile! Then press the button.',
-      'photo.here': 'Here is your photo!',
-      'photo.saved': 'Saved!',
-      'photo.alt': 'Your photo with your picture',
-      'photo.noCamera': 'The camera is not available. You can still save the picture.',
-      'settings.privacy': 'Anonymous use counts help improve the games. No names are kept.'
-    },
-
-    hi: {
-      appName: 'सनी गेम्स',
-      home: 'होम',
-      language: 'भाषा',
-      sound: 'आवाज़', on: 'चालू', off: 'बंद',
-      hand: 'खेलने वाला हाथ', left: 'बायाँ', right: 'दायाँ',
-      'levels.choose': 'स्तर चुनिए',
-      'levels.last': 'पिछली बार',
-      'levels.playing': 'अभी यही खेल चल रहा है',
-      'levels.resumeTitle': 'आपका खेल अभी बाकी है',
-      'levels.resumeText': function (progress) { return progress; },
-      'bar.level': function (name) { return 'स्तर: ' + name + '। स्तर बदलिए'; },
-      settings: 'सेटिंग',
-      start: 'शुरू कीजिए',
-      back: 'वापस',
-      howto: 'कैसे खेलें',
-      'level.easy': 'आसान', 'level.medium': 'मध्यम', 'level.hard': 'कठिन',
-      keepPlaying: 'खेलते रहिए',
-      wellDone: 'शाबाश!',
-      playAgain: 'फिर से खेलिए',
-      changeLevel: 'स्तर बदलिए',
-      newGame: 'नया खेल',
-
-      'ws.title': 'शब्द खोज',
-      'ws.action': 'नई पहेली',
-      'ws.howto': [
-        'शब्द पर उँगली फिराइए।',
-        'या पहला अक्षर दबाइए, फिर आख़िरी।'
-      ],
-      'ws.level.easy': '5 शब्द',
-      'ws.level.medium': '6 शब्द, कुछ तिरछे',
-      'ws.level.hard': '8 शब्द, किसी भी ओर',
-      'ws.list': 'ढूँढ़ने वाले शब्द',
-      'ws.trophies': 'आपके ढूँढ़े हुए शब्द',
-      'ws.grid': 'अक्षरों की जाली। तीर वाले बटनों से चलिए। शब्द के पहले अक्षर पर एंटर दबाइए, फिर आख़िरी अक्षर पर।',
-      'ws.hint': 'संकेत',
-      'ws.foundNote': ' (मिल गया)',
-      'ws.found': function (n, total) { return total + ' में से ' + n + ' मिले'; },
-      'ws.lookFor': function (word) { return '“' + word + '” ढूँढ़िए।'; },
-      'ws.first': function (letter) { return 'पहला अक्षर: ' + letter + '। अब आख़िरी।'; },
-      'ws.foundWord': function (word, left) { return '“' + word + '” मिल गया! ' + left + ' बाकी।'; },
-      'ws.foundLast': function (word) { return '“' + word + '” मिल गया! सब मिल गए!'; },
-      'ws.win': function (total) { return 'सभी ' + total + ' शब्द मिल गए।'; },
-      'ws.progress': function (n, total) { return total + ' में से ' + n + ' शब्द मिले।'; },
-
-      'tm.title': 'जोड़ी मिलाओ',
-      'tm.howto': [
-        'दो एक जैसी तस्वीरें ढूँढ़िए।',
-        'एक दबाइए, फिर दूसरी।'
-      ],
-      'tm.matched': 'मिल गई',
-      'tm.start': 'दो एक जैसी दबाइए।',
-      'tm.first': function (name) { return name + '। अब दूसरी ढूँढ़िए।'; },
-      'tm.match': function (name, left) { return 'हाँ! ' + left + ' बाकी।'; },
-      'tm.matchLast': 'सब मिल गईं!',
-      'tm.win': function (n) { return 'आपने सभी ' + n + ' मिला लीं।'; },
-      'tm.progress': function (n, total) { return total + ' में से ' + n + ' मिलीं।'; },
-
-      'nh.title': 'अंक खोज',
-      'nh.howto': [
-        'पतंगों को क्रम से दबाइए: 1, 2, 3…',
-        'अटक जाएँ तो “दिखाइए” दबाइए।'
-      ],
-      'nh.level': function (n) { return '1 से ' + n + ' तक'; },
-      'nh.find': 'ढूँढ़िए',
-      'nh.hint': 'दिखाइए',
-      'nh.board': 'पतंगें',
-      'nh.doneTile': function (n) { return n + ', मिल गया'; },
-      'nh.start': function (total) { return '1 से शुरू कीजिए।'; },
-      'nh.good': function (done, total) { return 'बहुत अच्छे! ' + total + ' में से ' + done + '।'; },
-      'nh.other': function (tapped, next) { return 'यह ' + tapped + ' है। ' + next + ' ढूँढ़िए।'; },
-      'nh.hintMsg': function (next) { return next + ' पर घेरा बना है।'; },
-      'nh.last': function (total) { return 'सब मिल गए!'; },
-      'nh.win': function (total) { return '1 से ' + total + ' तक सब मिल गए।'; },
-      'nh.progress': function (done, total) { return total + ' में से ' + done + ' मिले।'; },
-
-      'pt.title': 'क्रम दोहराइए',
-      'pt.howto': [
-        '“देखिए” दबाइए। बटन एक-एक करके चमकेंगे।',
-        'फिर उन्हें उसी क्रम में दबाइए।'
-      ],
-      'pt.level.easy': '4 बटन, 2 से 5 क़दम',
-      'pt.level.medium': '4 बटन, 3 से 6 क़दम',
-      'pt.level.hard': '6 बटन, 3 से 7 क़दम',
-      'pt.board': 'बटन',
-      'pt.watch': 'देखिए',
-      'pt.watchAgain': 'फिर से देखिए',
-      'pt.start': '“देखिए” दबाइए।',
-      'pt.watching': 'देखिए…',
-      'pt.yourTurn': function (n) { return 'अब आपकी बारी: ' + n + ' क़दम।'; },
-      'pt.step': function (k, n) { return 'बहुत अच्छे! ' + n + ' में से ' + k + '।'; },
-      'pt.slip': 'कोई बात नहीं। फिर से देखिए।',
-      'pt.roundDone': function (next) { return 'बहुत बढ़िया! अब ' + next + ' क़दम।'; },
-      'pt.last': function (n) { return 'बहुत बढ़िया! यह आख़िरी था।'; },
-      'pt.win': function (n) { return 'आपने ' + n + ' क़दम तक सब याद रखे।'; },
-      'pt.progress': function (n) { return n + ' क़दम का क्रम चल रहा है।'; },
-
-      'so.title': 'टोकरी में रखिए',
-      'so.howto': [
-        'कोई तस्वीर दबाइए, फिर उसकी टोकरी।',
-        'या उसे खिसकाकर डालिए।'
-      ],
-      'so.level': function (baskets, things) { return baskets + ' टोकरियाँ, ' + things + ' तस्वीरें'; },
-      'so.baskets': 'टोकरियाँ',
-      'so.table': 'तस्वीरें',
-      'so.start': 'कोई तस्वीर दबाइए, फिर उसकी टोकरी।',
-      'so.pick': function (item) { return item + '। अब इसकी टोकरी दबाइए।'; },
-      'so.tapFirst': 'पहले कोई तस्वीर दबाइए।',
-      'so.wrong': function (item, basket) { return '“' + basket + '” में नहीं। दूसरी आज़माइए।'; },
-      'so.reveal': function (item, basket) { return item + ' की जगह: “' + basket + '”। हाथ देखिए।'; },
-      'so.good': function (item, basket, left) { return 'बिल्कुल सही! ' + left + ' बाकी।'; },
-      'so.last': function (item, basket) { return 'सब रख दिया!'; },
-      'so.win': function (n) { return 'सभी ' + n + ' तस्वीरें रख दीं।'; },
-      'so.progress': function (n, total) { return total + ' में से ' + n + ' रखीं।'; },
-
-      'col.title': 'रंग भरिए',
-      'col.choose': 'तस्वीर चुनिए',
-      'col.howto': [
-        'एक रंग चुनिए।',
-        'तस्वीर का कोई हिस्सा दबाइए।'
-      ],
-      'col.detail': function (n) { return 'रंगने के लिए ' + n + ' हिस्से।'; },
-      'col.started': 'जारी है।',
-      'col.picture': 'तस्वीर। हर हिस्सा एक बटन है।',
-      'col.palette': 'रंग',
-      'col.part': function (n) { return 'हिस्सा ' + n; },
-      'col.colour': function (name) { return name + ' रंग। तस्वीर पर दबाइए।'; },
-      'col.undo': 'वापस लीजिए',
-      'col.undone': 'वापस ले लिया।',
-      'col.nothingToUndo': 'वापस लेने को कुछ नहीं।',
-      'col.finish': 'पूरा हो गया',
-      'col.empty': 'पहले तस्वीर पर दबाइए।',
-      'col.doneTitle': 'बहुत सुंदर!',
-      'col.doneText': function (name) { return 'सहेज ली गई। कभी भी लौटिए।'; },
-      'col.keep': 'रंग भरते रहिए',
-      'col.another': 'दूसरी तस्वीर चुनिए',
-      'col.action': 'फिर से शुरू',
-      'col.bar': function (name) { return 'तस्वीर: ' + name + '। दूसरी तस्वीर चुनिए'; },
-      'col.resumeTitle': 'आपकी तस्वीर सहेजी हुई है',
-      'col.resumeText': function (progress) { return progress + ' यह सहेजी हुई है।'; },
-      'col.progress': function (n) { return n + ' हिस्सों में रंग भरा।'; },
-
-      'hm.title': 'हारमोनियम',
-      'hm.howto': [
-        'बटन दबाकर रखिए, सुर बजेगा।',
-        'गाने के लिए, हाथ वाला बटन दबाइए।'
-      ],
-      'hm.level.free': 'मन से बजाइए',
-      'hm.detail.free': 'कोई भी बटन, कभी भी।',
-      'hm.board': 'हारमोनियम के बटन',
-      'hm.listen': 'सुनिए',
-      'hm.free': 'कोई भी बटन दबाइए।',
-      'hm.start': 'हाथ वाला बटन दबाइए।',
-      'hm.other': 'हाथ वाला बटन दबाइए।',
-      'hm.listening': 'सुनिए…',
-      'hm.yourTurn': 'अब आपकी बारी।',
-      'hm.last': 'पूरा गाना बज गया!',
-      'hm.win': function (song) { return '“' + song + '” बज गया।'; },
-      'hm.progress': function (song) { return '“' + song + '” अभी पूरा नहीं हुआ।'; },
-
-      'rg.title': 'रंगोली',
-      'rg.choose': 'रंगोली चुनिए',
-      'rg.howto': [
-        'एक रंग और एक आकार चुनिए।',
-        'ज़मीन पर दबाइए। निशान चारों ओर बनेगा।'
-      ],
-      'rg.detail': function (n) { return 'हर निशान ' + n + ' बार घूमकर बनता है।'; },
-      'rg.board': 'रंगोली की ज़मीन। तीर वाले बटनों से बिंदुओं पर चलिए, एंटर से निशान बनाइए।',
-      'rg.shapes': 'आकार',
-      'rg.status': function (colour, shape) { return colour + ' रंग, ' + shape + '। ज़मीन पर दबाइए।'; },
-      'rg.empty': 'पहले ज़मीन पर दबाइए।',
-      'rg.doneText': 'सहेज ली गई। कभी भी लौटिए।',
-      'rg.keep': 'सजाते रहिए',
-      'rg.another': 'दूसरी चुनिए',
-      'rg.action': 'फिर से शुरू',
-      'rg.bar': function (name) { return 'रंगोली: ' + name + '। दूसरी चुनिए'; },
-      'rg.resumeTitle': 'आपकी रंगोली सहेजी हुई है',
-      'rg.resumeText': function (progress) { return progress + ' यह सहेजी हुई है।'; },
-      'rg.progress': 'यहाँ आपकी रंगोली बन रही है।',
-
-      'dy.title': 'दीयों की राह',
-      'dy.howto': [
-        'बिंदुओं पर उँगली फिराइए।',
-        'दीये तक पहुँचते ही वह जल उठेगा।'
-      ],
-      'dy.level.easy': '4 दीये',
-      'dy.level.medium': '6 दीये, मुड़ी राह',
-      'dy.level.hard': '8 दीये, घुमावदार और पतली राह',
-      'dy.board': 'दीयों वाला रात का आसमान। अगला बिंदु जलाने के लिए एंटर दबाइए।',
-      'dy.start': 'बिंदुओं पर उँगली फिराइए।',
-      'dy.lit': function (n, total) { return 'बहुत सुंदर! ' + total + ' में से ' + n + ' जले।'; },
-      'dy.last': 'सारे दीये जल गए!',
-      'dy.win': function (n) { return 'आपने सभी ' + n + ' दीये जला दिए।'; },
-      'dy.progress': function (n, total) { return total + ' में से ' + n + ' दीये जले।'; },
-      'tm.level.easy': 'जोड़ियाँ, 8 तस्वीरें',
-      'tm.level.medium': 'जोड़ियाँ, 12 तस्वीरें',
-      'tm.level.hard': 'तीन-तीन, 12 तस्वीरें',
-      'tm.board': 'तस्वीरें',
-      'tm.start3': 'तीन एक जैसी दबाइए।',
-      'tm.first3': function (name) { return name + '। दो और ढूँढ़िए।'; },
-      'tm.oneMore': function (name) { return name + '। एक और।'; },
-      'tm.notSame': 'ये एक जैसी नहीं हैं। फिर कोशिश कीजिए।',
-      'hm.level.birthday': 'हैप्पी बर्थडे',
-      'hm.level.aarti': 'ॐ जय जगदीश हरे',
-      'hm.level.raghupati': 'रघुपति राघव',
-      'hm.level.anthem': 'जन गण मन',
-      'hm.detail.birthday': 'हर जन्मदिन के लिए।',
-      'hm.detail.aarti': 'आरती।',
-      'hm.detail.raghupati': 'भजन।',
-      'hm.detail.anthem': 'छोटा रूप।',
-      'hm.low': 'मंद्र',
-      'hm.high': 'तार',
-      'hm.komal': 'कोमल',
-      'hm.tivra': 'तीव्र',
-      'hm.follow': 'बहुत अच्छे! हाथ के पीछे चलिए।',
-      'hm.lineDone': function (k, total) { return 'वाह! ' + total + ' में से पंक्ति ' + k + '।'; },
-      'ch.title': 'चाय बनाइए',
-      'ch.choose': 'क्या बनाएँ?',
-      'ch.howto': [
-        'जो काम पहले होता है, उसे दबाइए।',
-        'फिर अगला।'
-      ],
-      'ch.detail': function (n) { return n + ' काम'; },
-      'ch.row': 'क्रम से',
-      'ch.pile': 'काम',
-      'ch.start': 'पहले क्या होता है?',
-      'ch.next': 'बहुत अच्छे! अब आगे क्या?',
-      'ch.notYet': 'अभी नहीं। दूसरा आज़माइए।',
-      'ch.hint': 'यह वाला! हाथ देखिए।',
-      'ch.last': function (r) { return 'वाह! ' + r + ' तैयार है।'; },
-      'ch.win': function (r) { return '“' + r + '” तैयार है।'; },
-      'ch.progress': function (n, total) { return total + ' में से ' + n + ' काम हो गए।'; },
-      'photo.open': 'इसके साथ फ़ोटो',
-      'photo.take': 'फ़ोटो लीजिए',
-      'photo.save': 'सहेजिए',
-      'photo.again': 'फिर से',
-      'photo.smile': 'मुस्कुराइए! फिर बटन दबाइए।',
-      'photo.here': 'यह रही आपकी फ़ोटो!',
-      'photo.saved': 'हो गया!',
-      'photo.alt': 'आपकी तस्वीर के साथ आपकी फ़ोटो',
-      'photo.noCamera': 'कैमरा नहीं मिला। तस्वीर फिर भी सहेज सकते हैं।',
-      'settings.privacy': 'बिना नाम की गिनती से खेल बेहतर बनते हैं। कोई नाम नहीं रखा जाता।'
+  // The language: the one chosen before; on a first visit, the phone's own language if the app
+  // speaks it - so nobody has to find a setting; otherwise English.
+  function firstChoice() {
+    const chosen = SG.store.get('lang', '');
+    if (PACKS[chosen]) return chosen;
+    const phone = (typeof navigator !== 'undefined' && (navigator.languages || [navigator.language])) || [];
+    for (let i = 0; i < phone.length; i++) {
+      const tag = String(phone[i] || '').toLowerCase().split('-');
+      // (Punjabi as written in Pakistan, in Shahmukhi, is not Gurmukhi)
+      if (tag[0] === 'pa' && tag.indexOf('arab') !== -1) continue;
+      if (PACKS[tag[0]]) return tag[0];
     }
+    return PACKS.en ? 'en' : SG.languages[0].code;
+  }
+
+  // Shows the page in `code`: its words, its script's spacing, and its direction (right to left
+  // for Urdu, which mirrors the whole page).
+  function use(code) {
+    SG.lang = code;
+    const html = document.documentElement;
+    const script = (SG.scripts && SG.scripts[PACKS[code].script]) || {};
+    html.lang = code;
+    html.setAttribute('dir', script.rtl ? 'rtl' : 'ltr');
+    html.setAttribute('data-script', PACKS[code].script);
+    html.classList.toggle('script-tall', !!script.tall);
+  }
+
+  SG.addLanguage = function (pack) {
+    PACKS[pack.code] = pack;
+    SG.languages.push(pack);
+    use(firstChoice()); // decided again as each language arrives, so it is right once they all have
   };
 
-  // Shown in their own script whatever the current language, so each reader can find theirs.
-  SG.languages = [{ value: 'en', text: 'English' }, { value: 'hi', text: 'हिंदी' }];
+  // The language in use, as its file gave it
+  SG.language = function () {
+    return PACKS[SG.lang];
+  };
 
-  SG.lang = SG.store.get('lang', 'en');
-  if (!STRINGS[SG.lang]) SG.lang = 'en';
-
-  SG.setLang = function (lang) {
-    if (!STRINGS[lang]) return;
-    SG.lang = lang;
-    SG.store.set('lang', lang);
-    document.documentElement.lang = lang; // also switches on the Devanagari spacing rules in style.css
+  SG.setLang = function (code) {
+    if (!PACKS[code]) return;
+    SG.store.set('lang', code);
+    use(code);
   };
 
   SG.has = function (key) {
-    return STRINGS[SG.lang][key] !== undefined || STRINGS.en[key] !== undefined;
+    return PACKS[SG.lang].strings[key] !== undefined || PACKS.en.strings[key] !== undefined;
   };
 
   SG.t = function (key) {
-    let entry = STRINGS[SG.lang][key];
-    if (entry === undefined) entry = STRINGS.en[key];
+    let entry = PACKS[SG.lang].strings[key];
+    if (entry === undefined) entry = PACKS.en.strings[key];
     if (typeof entry !== 'function') return entry;
     return entry.apply(null, Array.prototype.slice.call(arguments, 1));
   };
 
-  document.documentElement.lang = SG.lang;
+  // A number as the language in use writes it: its own digits if it has them (৩, ३, ૩, ۳), else 3
+  SG.num = function (n) {
+    const digits = PACKS[SG.lang].digits;
+    return digits ? String(n).replace(/[0-9]/g, function (d) { return digits.charAt(+d); }) : String(n);
+  };
+
+  // A picture's or a thing's name in the language in use. `entry` is { en: 'Mango', hi: 'आम' }.
+  SG.name = function (entry) {
+    const names = PACKS[SG.lang].names;
+    return entry[SG.lang] || (names && names[entry.en]) || entry.en;
+  };
 })(window.SG);

@@ -1,5 +1,6 @@
 // Repeat the Pattern: big pads light up one after another; tap them back in the same order.
-// Each pattern is one step longer than the last. It exercises working memory and attention.
+// Each pattern is one step longer than the last; each round starts a little longer, and later
+// there are six pads. It exercises working memory and attention.
 //
 // Nothing is ever "wrong": after a slip the player is simply invited to watch it again, as often
 // as they like. The pads only light up when the player has pressed "Watch" - nothing moves by itself.
@@ -29,12 +30,8 @@
     { shape: 'diamond', color: '#C4500F', freq: 440.0, en: 'Orange diamond', hi: 'नारंगी हीरा' }
   ];
 
-  // `from`/`to`: the first and the longest pattern. `on`/`off`: how long each pad stays lit, and the pause after it.
-  const LEVELS = {
-    easy: { pads: 4, from: 2, to: 5, on: 1100, off: 500 },
-    medium: { pads: 4, from: 3, to: 6, on: 950, off: 450 },
-    hard: { pads: 6, from: 3, to: 7, on: 850, off: 400 }
-  };
+  // The levels are in js/levels/pattern.js. One level: patterns `from` long, then one step longer
+  // each time, up to `to`; `on`/`off`: how long each pad stays lit, and the pause after it.
 
   const FIRST_DELAY_MS = 600;  // a moment after pressing Watch, before the first pad lights
   const TAP_LIGHT_MS = 350;    // how long a pad stays lit after the player taps it
@@ -46,14 +43,18 @@
     return svg('svg', { class: 'pt-shape', viewBox: '0 0 24 24', 'aria-hidden': 'true' }, [SHAPES[pad.shape]()]);
   }
 
-  function mount(stage, levelKey) {
-    const level = LEVELS[levelKey];
+  function mount(stage) {
     const t = SG.t;
-    const pads = PADS.slice(0, level.pads);
     const timers = SG.timers();
+    const ramp = SG.levels('pattern');
+    // Help that comes by itself when someone is stuck (js/help.js):
+    //   1. a soft glow on Watch (or Watch Again): it shows the pattern
+    //   2. a dashed ring on the next pad to tap - or on Watch, before the pattern has been seen
+    //   3. the hand taps it
+    const help = SG.helper('pattern', { stage: stage, cues: [nudge, pointTo, together], clear: clearCues });
 
     // phase: 'ready' (waiting for Watch), 'showing', 'input', 'done'
-    let sequence, length, entered, phase, lastTap, lastPad, slipped;
+    let level, pads, sequence, length, entered, phase, lastTap, lastPad, slipped;
     let layoutEl, board, padEls, dotsEl, statusEl, watchBtn;
 
     function randomPad(except) {
@@ -62,10 +63,14 @@
       return i;
     }
 
-    // A brand-new pattern of `length` pads (not the last one with one more on the end)
+    // A brand-new pattern of `length` pads (not the last one with one more on the end), from the
+    // level's own seed: the same level always has the same patterns
     function fresh() {
-      sequence = [];
-      while (sequence.length < length) sequence.push(randomPad(sequence[sequence.length - 1]));
+      sequence = SG.withSeed(level.seed * 100 + length, function () {
+        const out = [];
+        while (out.length < length) out.push(randomPad(out[out.length - 1]));
+        return out;
+      });
     }
 
     function render() {
@@ -77,8 +82,8 @@
         const button = el('button', {
           class: 'pt-pad pressable' + (pad.ink ? ' pt-ink' : ''),
           type: 'button',
-          'aria-label': pad[SG.lang] || pad.en
-        }, [padIcon(pad)]);
+          'aria-label': SG.name(pad)
+        }, [padIcon(pad), SG.tapHand()]);
         button.style.setProperty('--pad', pad.color);
         SG.onTap(button, function () { tapPad(i); });
         return button;
@@ -86,6 +91,7 @@
       board = el('div', { class: 'pt-board', role: 'group', 'aria-label': t('pt.board') }, padEls);
 
       watchBtn = SG.iconButton('btn btn-lg pt-watch', 'eye', t('pt.watch'));
+      watchBtn.appendChild(SG.tapHand());
       SG.onTap(watchBtn, watch);
 
       layoutEl = el('div', { class: 'pt-layout' }, [
@@ -113,7 +119,7 @@
         const cell = Math.min((availW - GAP * (cols - 1)) / cols, (availH - GAP * (rows - 1)) / rows);
         if (!grid || cell > grid.cell) grid = { cols: cols, cell: cell };
       }
-      const size = Math.floor(SG.clamp(grid.cell, 72, 220));
+      const size = Math.floor(SG.clamp(grid.cell, 60, 220));
       board.style.setProperty('--cols', grid.cols);
       board.style.setProperty('--pad-size', size + 'px');
       board.style.setProperty('--gap', GAP + 'px');
@@ -129,7 +135,7 @@
     function light(i, ms, step) {
       const pad = padEls[i];
       pad.classList.add('lit');
-      if (step) pad.setAttribute('data-step', step);
+      if (step) pad.setAttribute('data-step', SG.num(step));
       SG.sound.pad(pads[i].freq);
       timers.later(function () {
         pad.classList.remove('lit');
@@ -142,9 +148,35 @@
       watchBtn.style.visibility = show ? '' : 'hidden'; // keeps its space, so nothing moves
     }
 
+    // ----- Help that comes by itself -----
+
+    // What help points at: the next pad to tap, or Watch when the pattern has not been seen yet
+    // (or after a slip)
+    function helpTarget() {
+      return phase === 'input' && !slipped ? padEls[sequence[entered]] : watchBtn;
+    }
+    function clearCues() {
+      if (!padEls) return;
+      padEls.concat([watchBtn]).forEach(function (b) { b.classList.remove('cue-look', 'cue-ring', 'cue-hand'); });
+    }
+    function nudge() {
+      if (phase === 'showing' || phase === 'done') return;
+      watchBtn.classList.add('cue-look');
+    }
+    function pointTo() {
+      if (phase === 'showing' || phase === 'done') return;
+      helpTarget().classList.add('cue-ring');
+    }
+    function together() {
+      if (phase === 'showing' || phase === 'done') return;
+      const target = helpTarget();
+      target.classList.add('cue-ring', 'cue-hand');
+    }
+
     // Plays the whole pattern once. Only ever started by the player pressing Watch.
     function watch() {
       if (phase === 'showing' || phase === 'done') return;
+      help.reset(); // (the player did what Watch's cue said)
       timers.clear();
       padEls.forEach(function (pad) { pad.classList.remove('lit'); });
       phase = 'showing';
@@ -173,6 +205,9 @@
 
     function tapPad(i) {
       if (phase === 'ready' || phase === 'done') {
+        // (the second half of an accidental double tap on the pad that finished a pattern: ignored,
+        // so "Well done!" stays to be read)
+        if (i === lastPad && Date.now() - lastTap < DOUBLE_TAP_MS) return;
         if (phase === 'ready') {
           light(i, TAP_LIGHT_MS); // pads can always be tried out - they just play their note
           statusEl.textContent = t('pt.start');
@@ -182,6 +217,7 @@
       if (phase === 'showing') return; // the pattern is still being shown; a stray touch changes nothing
       if (slipped) {
         light(i, TAP_LIGHT_MS);
+        help.miss();
         return;
       }
       const now = Date.now();
@@ -195,16 +231,19 @@
         slipped = true;
         statusEl.textContent = t('pt.slip');
         SG.track.count('miss');
+        help.miss();
         return;
       }
 
       entered++;
       drawDots();
+      help.busy();
       if (entered < length) {
         statusEl.textContent = t('pt.step', entered, length);
         return;
       }
 
+      help.progress(); // a whole pattern done
       if (length >= level.to) {
         phase = 'done';
         setWatch(t('pt.watch'), false);
@@ -222,15 +261,18 @@
     }
 
     function showWin() {
-      const panel = SG.winPanel(t('pt.win', level.to), null, newGame, '#/pattern/levels');
+      ramp.finished(help.stop()); // (how it went: on, the same again, or a step back)
+      const panel = SG.winPanel(t('pt.win', level.to), null, nextRound, { next: t('pt.next') });
       stage.textContent = '';
       board = null;
       stage.appendChild(panel);
       panel.querySelector('.panel-title').focus();
     }
 
-    function newGame() {
+    function startRound() {
       timers.clear();
+      level = ramp.now();
+      pads = PADS.slice(0, level.pads);
       length = level.from;
       fresh();
       entered = 0;
@@ -242,26 +284,37 @@
       drawDots();
       statusEl.textContent = t('pt.start');
       layout();
+      // The first time the game starts, or six pads come in: the first patterns come with the help
+      const before = ramp.levels[ramp.index() - 1];
+      help.start(ramp.index(), ramp.fresh() && (!before || level.pads > before.pads));
+    }
+
+    function nextRound() {
+      ramp.next();
+      startRound();
     }
 
     window.addEventListener('resize', layout);
-    newGame();
+    startRound();
 
     return {
-      newGame: newGame,
       resize: layout,
-      progress: function () {
-        return phase === 'done' || length === level.from ? null : t('pt.progress', length);
-      },
+      underWay: function () { return phase !== 'done' && length > level.from; },
       destroy: function () {
         timers.clear();
+        help.stop();
         window.removeEventListener('resize', layout);
       },
-      // for the playtest: the pattern being played, and a jump to the finish screen
+      help: help, // for the playtest
+      // for the playtest: the pattern being played, a jump to the finish screen, or to a step
       peek: function () { return sequence.slice(); },
       finish: function () {
         timers.clear();
         showWin();
+      },
+      step: function (i) {
+        ramp.set(i);
+        startRound();
       }
     };
   }
@@ -283,30 +336,12 @@
     return svg('svg', { class: 'illus', viewBox: '0 0 120 90', 'aria-hidden': 'true' }, parts);
   }
 
-  // Four or six pads, with a row of dots for how long the patterns get.
-  function preview(levelKey) {
-    const level = LEVELS[levelKey];
-    const box = el('div', { class: 'level-art level-art-pt', 'aria-hidden': 'true' });
-    const grid = el('div', { class: 'level-art-pads' + (level.pads === 6 ? ' six' : '') });
-    PADS.slice(0, level.pads).forEach(function (pad) {
-      const span = el('span');
-      span.style.background = pad.color;
-      grid.appendChild(span);
-    });
-    const dots = el('div', { class: 'level-art-dots' });
-    for (let i = 0; i < level.to; i++) dots.appendChild(el('span'));
-    box.appendChild(grid);
-    box.appendChild(dots);
-    return box;
-  }
-
   SG.registerGame({
     key: 'pattern',
     text: 'pt',
-    levels: LEVELS,
     mount: mount,
-    illustration: illustration,
-    preview: preview,
-    detail: function (levelKey) { return SG.t('pt.level.' + levelKey); }
+    illustration: illustration
   });
+
+  SG.pattern = { pads: PADS }; // for the playtest
 })(window.SG);

@@ -8,11 +8,7 @@
 
   const el = SG.el;
 
-  const LEVELS = {
-    easy: { count: 12 },
-    medium: { count: 20 },
-    hard: { count: 30 }
-  };
+  // The levels - how many kites - are in js/levels/numbers.js: five at first, up to thirty.
 
   // Each token sits somewhere inside its own cell of an invisible grid, so they look scattered
   // but can never overlap each other or run off the screen.
@@ -36,22 +32,25 @@
       svg('path', { d: 'M50 4V78M10 41H90', stroke: '#1F2A44', 'stroke-opacity': 0.3, 'stroke-width': 2.5 })
     ]);
   }
-  const SIDE_BY_SIDE = '(min-width: 640px) and (orientation: landscape)'; // keep in step with style.css
-  const SIDE_WIDTH = 340 + 28;
 
-  function mount(stage, levelKey) {
-    const level = LEVELS[levelKey];
+  function mount(stage) {
     const t = SG.t;
+    const ramp = SG.levels('numbers');
+    // Help that comes by itself when someone is stuck (js/help.js), always about the next number:
+    //   1. a soft glow on the part of the sky it is in
+    //   2. the dashed circle round it (what Show Me does)
+    //   3. the hand taps it
+    const help = SG.helper('numbers', { stage: stage, cues: [nudge, pointTo, together], clear: clearCues });
 
-    let count, next, tiles, hinted, done;
+    let count, next, tiles, hinted, done, level;
     const timers = SG.timers();
-    let layoutEl, wrap, board, foot, targetEl, statusEl;
+    let layoutEl, wrap, board, foot, targetEl, targetLatin, targetKite, statusEl, cueArea;
 
     function room() {
-      const sideBySide = window.matchMedia(SIDE_BY_SIDE).matches;
+      const sideBySide = SG.sideBySide();
       const top = wrap.getBoundingClientRect().top + window.pageYOffset;
       return {
-        w: layoutEl.clientWidth - (sideBySide ? SIDE_WIDTH : 0) - 20, // the sky's border round the board
+        w: layoutEl.clientWidth - (sideBySide ? SG.sideWidth(layoutEl, foot) : 0) - 20, // the sky's border round the board
         h: SG.bottom() - top - (sideBySide ? 0 : foot.offsetHeight + 12) - 30
       };
     }
@@ -62,9 +61,12 @@
       // Always two lines tall, so a longer message never pushes the numbers down.
       statusEl = el('p', { class: 'status nh-status', role: 'status' });
       const info = el('section', { class: 'nh-info' }, [
-        // The number to find, on a kite just like the ones in the sky
+        // The number to find, on a kite just like its own in the sky: the same number and colour
+        // (in a language with its own digits, the number in 1 2 3 too, small, under it - as on a
+        // banknote)
         el('p', { class: 'nh-target' }, [el('span', { class: 'nh-target-label', text: t('nh.find') }),
-          el('span', { class: 'nh-target-kite' }, [kite('#FDD835'), targetEl])]),
+          el('span', { class: 'nh-target-kite' }, [targetKite = kite(KITE_COLOURS[2]), targetEl,
+            targetLatin = el('span', { class: 'nh-target-latin', 'aria-hidden': 'true' })])]),
         statusEl
       ]);
 
@@ -72,40 +74,85 @@
       wrap = el('div', { class: 'nh-board-wrap' }, [board]);
 
       const hintBtn = SG.iconButton('btn btn-secondary nh-hint', 'bulb', t('nh.hint'));
-      SG.onTap(hintBtn, hint);
+      SG.onTap(hintBtn, function () {
+        if (done) return;
+        SG.track.count('hint');
+        help.show(hinted === tiles[next] ? 3 : 2);
+      });
       foot = el('section', { class: 'nh-foot' }, [hintBtn]);
 
       layoutEl = el('div', { class: 'nh-layout' }, [info, wrap, foot]);
       stage.appendChild(layoutEl);
     }
 
-    // The level's full set of numbers if this screen can show them at a comfortable size;
-    // otherwise the biggest smaller set that can. (Decided once per game - never mid-game.)
+    // This round's full set of numbers if this screen can show them at a comfortable size;
+    // otherwise the biggest smaller set that can. (Decided once per round - never mid-round.)
     function chooseCount() {
+      const want = level.count;
       const space = room();
-      if (space.w <= 0 || space.h <= 0) return level.count;
-      const options = [level.count].concat(SMALLER_SETS.filter(function (n) { return n < level.count; }));
+      if (space.w <= 0 || space.h <= 0) return want;
+      const options = [want].concat(SMALLER_SETS.filter(function (n) { return n < want; }));
       for (let i = 0; i < options.length; i++) {
         if (SG.bestGrid(options[i], space.w, space.h, GAP).cell >= MIN_CELL) return options[i];
       }
       return options[options.length - 1];
     }
 
+    // Where each number sits, and its colour, come from the level's own seed: the same level looks
+    // the same every time on a screen of this size
     function renderTiles() {
       const numbers = [];
       for (let n = 1; n <= count; n++) numbers.push(n);
       tiles = {};
-      SG.shuffle(numbers).forEach(function (n, i) {
-        const button = el('button', { class: 'nh-tile pressable', type: 'button' }, [
-          kite(KITE_COLOURS[SG.rand(KITE_COLOURS.length)]),
-          el('span', { class: 'nh-num', text: String(n) })
-        ]);
-        // Where in its cell this token sits, from -1 (one edge) to 1 (the other). Fixed for the game.
-        const tile = { n: n, i: i, button: button, done: false, ox: Math.random() * 2 - 1, oy: Math.random() * 2 - 1 };
-        SG.onTap(button, function () { tapTile(tile); });
-        tiles[n] = tile;
-        board.appendChild(button);
+      cueArea = el('span', { class: 'nh-cue-area', 'aria-hidden': 'true' });
+      board.appendChild(cueArea);
+      SG.withSeed(level.seed * 100 + count, function () {
+        SG.shuffle(numbers).forEach(function (n, i) {
+          const colour = KITE_COLOURS[SG.rand(KITE_COLOURS.length)];
+          const button = el('button', { class: 'nh-tile pressable', type: 'button' }, [
+            kite(colour),
+            el('span', { class: 'nh-num', text: SG.num(n) }),
+            SG.tapHand()
+          ]);
+          // Where in its cell this token sits, from -1 (one edge) to 1 (the other). Fixed for the level.
+          const tile = { n: n, i: i, colour: colour, button: button, done: false, ox: SG.rand(1001) / 500 - 1, oy: SG.rand(1001) / 500 - 1 };
+          SG.onTap(button, function () { tapTile(tile); });
+          tiles[n] = tile;
+          board.appendChild(button);
+        });
       });
+    }
+
+    // ----- Help that comes by itself -----
+
+    function clearCues() {
+      if (!tiles) return;
+      cueArea.classList.remove('on');
+      Object.keys(tiles).forEach(function (n) { tiles[n].button.classList.remove('cue-hand'); });
+    }
+    function nudge() {
+      const tile = tiles[next];
+      if (!tile) return;
+      // a soft glow round the part of the sky the number is in, three kites wide
+      // (kept inside the sky)
+      const size = Math.min(tile.button.offsetWidth * 3, board.clientWidth, board.clientHeight);
+      cueArea.style.width = cueArea.style.height = size + 'px';
+      cueArea.style.left = SG.clamp(tile.button.offsetLeft + tile.button.offsetWidth / 2 - size / 2, 0, board.clientWidth - size) + 'px';
+      cueArea.style.top = SG.clamp(tile.button.offsetTop + tile.button.offsetHeight / 2 - size / 2, 0, board.clientHeight - size) + 'px';
+      cueArea.classList.add('on');
+    }
+    // Circles the next number. Like every hint in the app it simply stays until it is used.
+    function pointTo() {
+      if (done) return;
+      hinted = tiles[next];
+      hinted.button.classList.remove('hinting');
+      hinted.button.getBoundingClientRect(); // restart the three gentle pulses if shown again
+      hinted.button.classList.add('hinting');
+      statusEl.textContent = t('nh.hintMsg', SG.num(next));
+    }
+    function together() {
+      pointTo();
+      if (hinted) hinted.button.classList.add('cue-hand');
     }
 
     function layout() {
@@ -132,84 +179,98 @@
       if (tile.n !== next) {
         // Not the next number. Nothing is marked wrong - the player is simply told what they
         // pressed and what to look for, in the same calm voice as everything else.
-        statusEl.textContent = t('nh.other', tile.n, next);
+        statusEl.textContent = t('nh.other', SG.num(tile.n), SG.num(next));
         SG.track.count('miss');
         SG.sound.tap();
+        help.miss();
         return;
       }
 
       tile.done = true;
       tile.button.classList.add('done');
-      tile.button.classList.remove('hinting');
-      tile.button.setAttribute('aria-label', t('nh.doneTile', tile.n));
+      tile.button.classList.remove('hinting', 'cue-hand');
+      tile.button.setAttribute('aria-label', t('nh.doneTile', SG.num(tile.n)));
       tile.button.setAttribute('aria-disabled', 'true');
       if (hinted === tile) hinted = null;
       next++;
+      help.progress();
 
       if (next > count) {
         done = true;
-        statusEl.textContent = t('nh.last', count);
+        statusEl.textContent = t('nh.last', SG.num(count));
         SG.sound.win();
         timers.later(showWin, WIN_PAUSE_MS);
         return;
       }
-      targetEl.textContent = String(next);
-      statusEl.textContent = t('nh.good', next - 1, count);
+      showTarget();
+      statusEl.textContent = t('nh.good', SG.num(next - 1), SG.num(count));
       SG.sound.good(next - 2);
     }
 
-    // Circles the next number. Like every hint in the app it simply stays until it is used.
-    function hint() {
-      if (done) return;
-      SG.track.count('hint');
-      hinted = tiles[next];
-      hinted.button.classList.remove('hinting');
-      hinted.button.getBoundingClientRect(); // restart the three gentle pulses if asked again
-      hinted.button.classList.add('hinting');
-      statusEl.textContent = t('nh.hintMsg', next);
+    // The kite to find: the next number, in the colour of its kite in the sky - someone who looks
+    // for the picture rather than the number finds the right one too
+    function showTarget() {
+      targetEl.textContent = SG.num(next);
+      targetLatin.textContent = SG.language().digits ? String(next) : '';
+      const tile = tiles[next];
+      if (!tile) return;
+      [].forEach.call(targetKite.querySelectorAll('[fill]:not([fill="none"])'), function (part) { part.setAttribute('fill', tile.colour); });
     }
 
     function showWin() {
+      ramp.finished(help.stop()); // (how it went: on, the same again, or a step back)
       const trophies = el('div', { class: 'nh-trophies panel-trophies', 'aria-hidden': 'true' }, Object.keys(tiles).map(function (n) {
-        return el('span', { class: 'nh-trophy' }, [kite(KITE_COLOURS[n % KITE_COLOURS.length]), el('span', { class: 'nh-num', text: n })]);
+        return el('span', { class: 'nh-trophy' }, [kite(KITE_COLOURS[n % KITE_COLOURS.length]), el('span', { class: 'nh-num', text: SG.num(n) })]);
       }));
-      const panel = SG.winPanel(t('nh.win', count), trophies, newGame, '#/numbers/levels');
+      const panel = SG.winPanel(t('nh.win', SG.num(count)), trophies, nextRound, { next: t('nh.next') });
       stage.textContent = '';
       board = null;
       stage.appendChild(panel);
       panel.querySelector('.panel-title').focus();
     }
 
-    function newGame() {
+    function startRound() {
       timers.clear();
+      level = ramp.now();
       next = 1;
       hinted = null;
       done = false;
       renderFrame();
-      targetEl.textContent = '1'; // fill the header first: the space left for the grid is measured next
+      targetEl.textContent = SG.num(1); // fill the header first: the space left for the grid is measured next
       count = chooseCount();
       renderTiles();
-      statusEl.textContent = t('nh.start', count);
+      showTarget();
+      statusEl.textContent = t('nh.start', SG.num(count));
       layout();
+      // The very first time: the first kites come with the help already showing
+      help.start(ramp.index(), ramp.fresh() && ramp.index() === 0);
+    }
+
+    function nextRound() {
+      ramp.next();
+      startRound();
     }
 
     window.addEventListener('resize', layout);
-    newGame();
+    startRound();
 
     return {
-      newGame: newGame,
       resize: layout,
-      progress: function () {
-        return done || next === 1 ? null : t('nh.progress', next - 1, count);
-      },
+      underWay: function () { return !done && next > 1; },
       destroy: function () {
         timers.clear();
+        help.stop();
         window.removeEventListener('resize', layout);
       },
-      // for the playtest: jump to the finish screen
+      help: help, // for the playtest
+      // for the playtest: jump to the finish screen, or to a step
       finish: function () {
         timers.clear();
         showWin();
+      },
+      step: function (i) {
+        ramp.set(i);
+        startRound();
       }
     };
   }
@@ -226,7 +287,7 @@
       parts.push(g);
       if (state === 'find') parts.push(svg('circle', { cx: x, cy: y - 1, r: 17, fill: 'none', class: 'stroke-deep', 'stroke-width': 2.5, 'stroke-dasharray': '4.5 3.5' }));
       parts.push(svg('circle', { cx: x, cy: y - 1, r: 6.5, fill: '#FFFFFF', stroke: '#1F2A44', 'stroke-width': 1.2 }));
-      parts.push(svg('text', { x: x, y: y - 0.5, 'text-anchor': 'middle', 'dominant-baseline': 'central', 'font-size': 9, 'font-weight': 800, fill: '#1F2A44' }, [document.createTextNode(String(n))]));
+      parts.push(svg('text', { x: x, y: y - 0.5, 'text-anchor': 'middle', 'dominant-baseline': 'central', 'font-size': 9, 'font-weight': 800, fill: '#1F2A44' }, [document.createTextNode(SG.num(n))]));
     }
     flyer(22, 42, 1, '#43A047', 'done');
     flyer(48, 70, 2, '#FB8C00', 'done');
@@ -237,18 +298,12 @@
     return svg('svg', { class: 'illus', viewBox: '0 0 120 90', 'aria-hidden': 'true' }, parts);
   }
 
-  // One round dot per number.
-  function preview(levelKey) {
-    return SG.squares(LEVELS[levelKey].count, 'level-art-tokens');
-  }
-
   SG.registerGame({
     key: 'numbers',
     text: 'nh',
-    levels: LEVELS,
     mount: mount,
-    illustration: illustration,
-    preview: preview,
-    detail: function (levelKey) { return SG.t('nh.level', LEVELS[levelKey].count); }
+    illustration: illustration
   });
+
+  SG.numbers = { colours: KITE_COLOURS }; // for the playtest
 })(window.SG);

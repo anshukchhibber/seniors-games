@@ -34,26 +34,27 @@ window.SG = window.SG || {};
   // different on every tablet. These take the colour of the text around them.
   const ICONS = {
     home: ['M3 11.5L12 4l9 7.5', 'M5.5 9.8V20h13V9.8'],
-    chevron: ['M9 4.5l7.5 7.5L9 19.5'],
     settings: ['M4 7h9', 'M17 7h3', 'M15 4.5v5', 'M4 17h3', 'M11 17h9', 'M9 14.5v5'],
-    levels: ['M5 19.5v-4', 'M12 19.5v-8.5', 'M19 19.5V4.5'],
-    picture: ['M3.5 5h17v14h-17z', 'M3.5 16l5-5 4 4 3-3 4.5 4.5'],
     play: ['M8 5.2v13.6L18.8 12z'],
     again: ['M19.2 12a7.2 7.2 0 1 1-2.1-5.1', 'M19.2 4.2v4.4h-4.4'],
-    fresh: ['M12 5v14', 'M5 12h14'],
     eye: ['M2.5 12s3.6-6.5 9.5-6.5S21.5 12 21.5 12s-3.6 6.5-9.5 6.5S2.5 12 2.5 12z', 'M12 9.3a2.7 2.7 0 1 1 0 5.4 2.7 2.7 0 1 1 0-5.4z'],
     bulb: ['M9.5 18h5', 'M10.5 21h3', 'M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.3 1.1 2.2h5c0-.9.4-1.6 1.1-2.2A6 6 0 0 0 12 3z'],
     undo: ['M9 13.5L4.5 9 9 4.5', 'M4.5 9h10a5.5 5.5 0 0 1 0 11H11'],
     check: ['M5 12.5l4.5 4.5L19 7.5'],
+    plus: ['M12 5v14', 'M5 12h14'],
+    minus: ['M5 12h14'],
+    steps: ['M3.5 19.5h5v-5h5v-5h5v-5h2'],
     back: ['M10 5.5L3.5 12l6.5 6.5', 'M4 12h16.5'],
     sound: ['M4 9.5h3.5L12 5.5v13l-4.5-4H4z', 'M15.5 9a4 4 0 0 1 0 6', 'M18.2 6.3a8 8 0 0 1 0 11.4'],
     camera: ['M3.5 8h3.5l2-2.5h6L17 8h3.5v11h-17z', 'M12 10a3.4 3.4 0 1 1 0 6.8 3.4 3.4 0 1 1 0-6.8z'],
-    help: ['M12 3a9 9 0 1 1 0 18 9 9 0 1 1 0-18z', 'M9.4 9.6a2.7 2.7 0 1 1 3.9 2.4c-.8.4-1.3 1-1.3 1.9v.5', 'M12 17.3v.2']
+    music: ['M9 17.5V5.5l10-2v12', 'M6.5 15a2.5 2.5 0 1 1 0 5 2.5 2.5 0 1 1 0-5z', 'M16.5 13a2.5 2.5 0 1 1 0 5 2.5 2.5 0 1 1 0-5z'],
+    help: ['M12 3a9 9 0 1 1 0 18 9 9 0 1 1 0-18z', 'M9.4 9.6a2.7 2.7 0 1 1 3.9 2.4c-.8.4-1.3 1-1.3 1.9v.5', 'M12 17.3v.2'],
+    globe: ['M12 3a9 9 0 1 1 0 18 9 9 0 1 1 0-18z', 'M3.4 12h17.2', 'M12 3c2.5 2.4 3.8 5.4 3.8 9s-1.3 6.6-3.8 9c-2.5-2.4-3.8-5.4-3.8-9s1.3-6.6 3.8-9z']
   };
 
   SG.icon = function (name) {
     return SG.svg('svg', {
-      class: 'icon', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+      class: 'icon icon-' + name, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
       'stroke-width': 2.8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true'
     }, ICONS[name].map(function (d) { return SG.svg('path', { d: d }); }));
   };
@@ -75,6 +76,13 @@ window.SG = window.SG || {};
       svg('rect', { x: -3.4, y: 0, width: 6.8, height: 18, rx: 3.4, fill: SKIN, stroke: INK, 'stroke-width': 1.7 }),
       svg('rect', { x: -3.5, y: 27, width: 18, height: 6.5, rx: 2, class: 'fill-deep', stroke: INK, 'stroke-width': 1.5 })
     ]);
+  };
+
+  // The help's tapping hand (js/help.js, step 3) for something pressed by tapping it - a tile, a
+  // kite, a pad: put it inside the button; the button gets the class `cue-hand` to show it. Its
+  // fingertip rests on the middle of the button and taps, three times, then stays.
+  SG.tapHand = function () {
+    return SG.svg('svg', { class: 'cue-tap', viewBox: '-8 -2 28 38', 'aria-hidden': 'true' }, [SG.handShape()]);
   };
 
   // The hand acting out a move inside a game's illustration, with its fingertip at (x, y).
@@ -144,6 +152,22 @@ window.SG = window.SG || {};
     return Math.floor(Math.random() * n);
   };
 
+  // Runs `make` with SG.rand (and so SG.shuffle, and the word search's filler letters) following a
+  // fixed sequence from `seed`: the same seed makes exactly the same puzzle every time, so a
+  // written-down level is played just as it was checked.
+  SG.withSeed = function (seed, make) {
+    let a = seed >>> 0;
+    function next() { // (mulberry32)
+      a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    }
+    const was = SG.rand;
+    SG.rand = function (n) { return Math.floor(next() * n); };
+    try { return make(); } finally { SG.rand = was; }
+  };
+
   SG.shuffle = function (list) {
     const a = list.slice();
     for (let i = a.length - 1; i > 0; i--) {
@@ -161,22 +185,31 @@ window.SG = window.SG || {};
 
   // Every game file registers itself here; the home page lists them in the order the
   // <script> tags load. A game is:
-  //   { key, text, illustration(), mount(stage, levelKey),
-  //     levels: { key: {...} }, detail(levelKey), preview(levelKey),
-  //     levelName?(levelKey), chooser? }
+  //   { key, text, illustration(), mount(stage) }
   // `text` is the prefix of its entries in i18n.js (ws.title, ws.howto ...).
-  // `chooser`: opening the game shows its levels first (Colouring Book: the pictures are the levels).
+  // mount() returns { resize, underWay, destroy, finish, step } (finish and step are for the playtest).
   SG.games = [];
   SG.registerGame = function (game) {
-    game.chooser = !!game.chooser;
     SG.games.push(game);
   };
 
-  // A little block of squares, for level pictures.
-  SG.squares = function (count, className) {
-    const parts = [];
-    for (let i = 0; i < count; i++) parts.push(SG.el('span'));
-    return SG.el('div', { class: 'level-art ' + className, 'aria-hidden': 'true' }, parts);
+  // There are no levels to choose: a game starts easy and grows, round by round. `steps` go from
+  // easy to hard; every visit starts at the first.
+  //   next(struggled): after a round, one step on - or, if the round needed a lot of help, the same
+  //                    step again (never back). After the last step: the last step again, or with
+  //                    `cycle`, the first (the Colouring Book's pictures, the recipes).
+  SG.ramp = function (steps, cycle) {
+    let index = 0;
+    return {
+      now: function () { return steps[index]; },
+      index: function () { return index; },
+      next: function (struggled) {
+        if (!struggled) index = index < steps.length - 1 ? index + 1 : cycle ? 0 : index;
+        SG.track.round(index + 1);
+        return steps[index];
+      },
+      set: function (i) { index = SG.clamp(i, 0, steps.length - 1); } // for the playtest
+    };
   };
 
   // Timeouts that all die together when a game is left or restarted.
@@ -213,29 +246,68 @@ window.SG = window.SG || {};
   // ---------- Everything fits on one screen ----------
   // The app is a frame exactly the size of the screen; nothing ever needs scrolling.
 
+  // Is the game beside its words and buttons, rather than above them? So it is on a tablet or
+  // computer that is wider than tall, and on any phone held sideways. (Keep in step with the same
+  // rule in style.css.)
+  const SIDE_BY_SIDE = '(min-width: 640px) and (orientation: landscape), (orientation: landscape) and (max-height: 560px)';
+  SG.sideBySide = function () {
+    return !!(window.matchMedia && window.matchMedia(SIDE_BY_SIDE).matches);
+  };
+  // The width that side column takes from `layout`, with the gap beside it. `inSide`: something in it.
+  SG.sideWidth = function (layout, inSide) {
+    return inSide.offsetWidth + (parseFloat(getComputedStyle(layout).columnGap) || 0);
+  };
+
   // Where the page must end: the bottom of the app's frame (above the tablet's own bars).
   SG.bottom = function () {
     const view = document.getElementById('view');
     return view ? view.getBoundingClientRect().bottom : window.innerHeight;
   };
 
-  // Does anything reach past the edge of the screen?
-  SG.overflows = function () {
+  // Does anything reach past the edge of the screen - or, inside `root`, past the edge of a box
+  // marked data-fit-box (the finish screen's panel, which must hold everything in it)?
+  SG.overflows = function (root) {
     const d = document.documentElement;
-    return Math.max(d.scrollHeight, document.body.scrollHeight) > window.innerHeight + 1 || d.scrollWidth > window.innerWidth + 1;
+    if (Math.max(d.scrollHeight, document.body.scrollHeight) > window.innerHeight + 1 || d.scrollWidth > window.innerWidth + 1) return true;
+    const box = root && root.querySelector('[data-fit-box]');
+    return !!box && (box.scrollHeight > box.clientHeight + 1 || box.scrollWidth > box.clientWidth + 1);
+  };
+
+  // A name that is one long word (Tamil's உருளைக்கிழங்கு, potato) and wider than its card is drawn
+  // a little smaller - never below the app's smallest text, 19px - rather than spill out of the
+  // card. If even that is well too wide, the word may go onto a second line (a short word that is
+  // only a hair too wide is left whole: a broken இஞ்சி reads worse than one touching its edge).
+  // `box`: the selector of the card it must stay inside (its parent, if none).
+  const SMALLEST_TEXT = SG.SMALLEST_TEXT = 19;
+  SG.fitWords = function (nodes, box) {
+    [].forEach.call(nodes, function (node) {
+      node.style.fontSize = '';
+      node.style.overflowWrap = '';
+      const holder = box ? node.closest(box) : node.parentElement;
+      if (!holder || !holder.clientWidth) return;
+      const spills = function () { return holder.scrollWidth > holder.clientWidth + 1; };
+      let size = parseFloat(getComputedStyle(node).fontSize);
+      while (spills() && size > SMALLEST_TEXT) {
+        size = Math.max(SMALLEST_TEXT, size * 0.92);
+        node.style.fontSize = size + 'px';
+      }
+      if (holder.scrollWidth > holder.clientWidth + 12) node.style.overflowWrap = 'anywhere';
+    });
   };
 
   // "Never shrink, reduce instead", for whole pages: `root` has data-fit="n", and style.css says
   // what goes at each step .fit-1 ... .fit-n (tighter spacing first, then extras such as a
-  // heading or a third line of help). Steps are added only while the page is too big.
-  SG.fitSteps = function (root) {
+  // heading or a third line of help). Steps are added only while the page is too big
+  // (`tooBig`: another way to tell; SG.overflows otherwise).
+  SG.fitSteps = function (root, tooBig) {
     const steps = +root.getAttribute('data-fit') || 0;
+    const over = tooBig || function () { return SG.overflows(root); };
     for (let i = 1; i <= steps; i++) root.classList.remove('fit-' + i);
-    for (let i = 1; i <= steps && SG.overflows(); i++) root.classList.add('fit-' + i);
+    for (let i = 1; i <= steps && over(); i++) root.classList.add('fit-' + i);
   };
 
   // The columns that make `count` things biggest in a w x h space, each ideally `aspect` times as
-  // wide as it is tall (the home tiles, the levels, the pictures). Full rows are preferred (no
+  // wide as it is tall (the home tiles, the kitchen shelf). Full rows are preferred (no
   // lopsided gaps), and no column is narrower than `minWidth` when that can be helped (names fit).
   SG.gridFor = function (count, w, h, gap, aspect, minWidth) {
     let best = null;
@@ -309,11 +381,12 @@ window.SG = window.SG || {};
     const children = [];
     if (options.art) children.push(el('div', { class: 'panel-art' }, [options.art]));
     children.push(el('h2', { class: 'panel-title', tabindex: '-1', text: options.title }));
-    children.push(el('p', { class: 'panel-text', text: options.text }));
+    if (options.text) children.push(el('p', { class: 'panel-text', text: options.text }));
     if (options.extra) children.push(options.extra);
     children.push(el('div', { class: 'panel-actions' }, options.actions));
     return el('div', { class: 'panel-wrap' }, [
-      el('section', { class: 'panel' + (options.kind ? ' panel-' + options.kind : '') }, children)
+      // data-fit-box: everything must fit inside the panel (see SG.overflows)
+      el('section', { class: 'panel' + (options.kind ? ' panel-' + options.kind : ''), 'data-fit-box': '' }, children)
     ]);
   };
 
@@ -335,22 +408,28 @@ window.SG = window.SG || {};
   };
 
   // The finish screen, in the game's own colour. `trophies` shows what was done (the words found,
-  // the pairs, the full baskets). `options` may change the title, picture and the button words.
-  SG.winPanel = function (message, trophies, onAgain, levelsHref, options) {
-    const el = SG.el;
+  // the pairs, the full baskets). One big button goes on to the next round, a little harder.
+  // `options`:
+  //   title, art  - instead of "Well done!" and the star
+  //   next        - the Next button's words ("Next Puzzle"); the shared "Next Game" otherwise
+  //   photo       - something the player made: a photo with it (Colouring Book, Rangoli)
+  //   other       - one more, quieter button: { text, icon, onTap } ("Keep Colouring", "Play Freely")
+  SG.winPanel = function (message, trophies, onNext, options) {
     options = options || {};
-    SG.track.gameFinish(); // counted: this game was finished
-    const again = SG.iconButton('btn btn-lg', options.againIcon || 'again', options.again || SG.t('playAgain'));
-    SG.onTap(again, function (e) {
-      SG.track.again();
-      onAgain(e);
-    });
-    const actions = [again];
-    // Something the player made: a photo with it
+    SG.track.gameFinish(); // counted: this round was finished
+    const next = SG.iconButton('btn btn-lg win-next', 'play', options.next || SG.t('nextGame'));
+    SG.onTap(next, onNext);
+    const actions = [next];
     if (options.photo) {
-      const photo = SG.iconButton('btn btn-lg win-photo', 'camera', SG.t('photo.open'));
+      // (an outline, not filled: Next is the one big button, the photo an extra)
+      const photo = SG.iconButton('btn btn-lg btn-secondary win-photo', 'camera', SG.t('photo.open'));
       SG.onTap(photo, options.photo);
       actions.push(photo);
+    }
+    if (options.other) {
+      const other = SG.iconButton('btn btn-secondary win-other', options.other.icon, options.other.text);
+      SG.onTap(other, options.other.onTap);
+      actions.push(other);
     }
     const wrap = SG.panel({
       kind: 'win',
@@ -358,11 +437,11 @@ window.SG = window.SG || {};
       title: options.title || SG.t('wellDone'),
       text: message,
       extra: trophies,
-      actions: actions.concat([SG.link({ class: 'btn btn-secondary', href: levelsHref }, [SG.icon(options.backIcon || 'levels'), SG.el('span', { class: 'btn-text', text: options.back || SG.t('changeLevel') })])])
+      actions: actions
     });
     if (!SG.reducedMotion()) wrap.appendChild(SG.confetti());
     // Once it is on the page: if it is too tall for the screen, take away extras step by step
-    wrap.setAttribute('data-fit', '4');
+    wrap.setAttribute('data-fit', '5');
     requestAnimationFrame(function () { if (wrap.isConnected) SG.fitSteps(wrap); });
     return wrap;
   };

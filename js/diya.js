@@ -10,14 +10,8 @@
   const el = SG.el;
   const svg = SG.svg;
 
-  // diyas: how many to light. dots: between two diyas. bend: how curved each stretch of path is.
-  // catchPx: how near a dot the finger must come (a steadier hand is needed as it gets smaller).
-  // reach: how many dots ahead the light can jump at once (1: every dot must be reached in turn).
-  const LEVELS = {
-    easy: { diyas: 4, dots: 9, bend: 0.3, catchPx: 34, reach: 2 },
-    medium: { diyas: 6, dots: 11, bend: 0.45, catchPx: 28, reach: 1 },
-    hard: { diyas: 8, dots: 13, bend: 0.62, catchPx: 22, reach: 1 }
-  };
+  // The levels are in js/levels/diya.js: more diyas, and longer, bendier paths. (The catch area
+  // round each dot never gets smaller than the app's 56px rule.)
   const WIN_PAUSE_MS = 2000;
 
   // Where the diyas go, 0-1 across and down: along a zigzag that suits the board's shape
@@ -26,12 +20,13 @@
     const perLine = count <= 4 ? Math.min(count, 2) : 3; // 2 + 2; 3 + 3; 3 + 3 + 2
     const lines = Math.ceil(count / perLine);
     const spots = [];
+    const random = function () { return SG.rand(1000001) / 1000000; }; // (from the level's seed)
     for (let i = 0; i < count; i++) {
       const line = Math.floor(i / perLine);
       let pos = i % perLine;
       if (line % 2) pos = perLine - 1 - pos; // back the other way: a snake, so the path never jumps
-      const along = (pos + 0.5) / perLine + (Math.random() - 0.5) * 0.12 / perLine;
-      const down = lines === 1 ? 0.5 + (i % 2 ? 0.18 : -0.18) : (line + 0.5) / lines + (Math.random() - 0.5) * 0.3 / lines;
+      const along = (pos + 0.5) / perLine + (random() - 0.5) * 0.12 / perLine;
+      const down = lines === 1 ? 0.5 + (i % 2 ? 0.18 : -0.18) : (line + 0.5) / lines + (random() - 0.5) * 0.3 / lines;
       spots.push(wide ? { x: along, y: down } : { x: down, y: along });
     }
     return spots;
@@ -46,13 +41,18 @@
     ])]);
   }
 
-  function mount(stage, levelKey) {
-    const level = LEVELS[levelKey];
+  function mount(stage) {
     const t = SG.t;
     const timers = SG.timers();
+    const ramp = SG.levels('diya');
+    // Help that comes by itself when someone is stuck (js/help.js), always about the next diya:
+    //   1. a soft glow along the stretch of path to it
+    //   2. a dashed ring round the next dot to reach
+    //   3. the hand slides from the light to the next diya
+    const help = SG.helper('diya', { stage: stage, cues: [nudge, pointTo, together], clear: clearCues });
 
-    let spots, bends, path, reached, lit, done, pointerId, width, height;
-    let layoutEl, statusEl, board, dotEls, diyaEls, trailEl;
+    let level, spots, bends, path, reached, lit, done, pointerId, width, height;
+    let layoutEl, statusEl, board, dotEls, diyaEls, trailEl, cueEl;
 
     function render() {
       stage.textContent = '';
@@ -143,7 +143,41 @@
         board.appendChild(g);
         return g;
       });
+      cueEl = svg('g', { class: 'dy-cues' });
+      board.appendChild(cueEl);
       show();
+    }
+
+    // ----- Help that comes by itself -----
+
+    // The path from the light to the next diya
+    function stretchAhead() {
+      let end = reached + 1;
+      while (end < path.length - 1 && path[end].diya < 0) end++;
+      return path.slice(reached, end + 1);
+    }
+    function clearCues() {
+      if (cueEl) cueEl.textContent = '';
+    }
+    function nudge() {
+      if (done || !cueEl) return;
+      cueEl.appendChild(svg('polyline', { class: 'dy-cue-glow', fill: 'none', points: stretchAhead().map(function (p) { return p.x + ',' + p.y; }).join(' ') }));
+    }
+    function pointTo() {
+      if (done || !cueEl) return;
+      const p = path[reached + 1];
+      if (!p) return;
+      cueEl.appendChild(svg('circle', { class: 'dy-cue-ring', cx: p.x, cy: p.y, r: Math.max(22, diyaSize() / 3) }));
+    }
+    function together() {
+      pointTo();
+      if (done || !cueEl) return;
+      const ahead = stretchAhead();
+      const a = ahead[0], b = ahead[ahead.length - 1];
+      const scale = SG.clamp(Math.min(width, height) / 300, 1, 1.8); // (the hand about 50px tall)
+      cueEl.appendChild(svg('g', { class: 'demo-run', transform: 'translate(' + a.x + ' ' + a.y + ') scale(' + scale + ')' }, [
+        SG.demoHand(0, 0, 'slide', (b.x - a.x) / scale, (b.y - a.y) / scale)
+      ]));
     }
 
     // A clay diya: flame and glow appear once it is lit
@@ -185,8 +219,12 @@
       reached = i;
       const newlyLit = path.slice(before + 1, i + 1).filter(function (p) { return p.diya >= 0; }).length;
       show();
-      if (!newlyLit) return;
+      if (!newlyLit) {
+        help.busy(); // moving along: not stuck
+        return;
+      }
       lit += newlyLit;
+      help.progress();
       if (lit === spots.length) {
         done = true;
         show();
@@ -243,7 +281,7 @@
       const wrap = board.parentNode;
       const top = wrap.getBoundingClientRect().top;
       const w = Math.floor(wrap.clientWidth);
-      const h = Math.floor(Math.max(200, SG.bottom() - top - 10));
+      const h = Math.floor(Math.max(170, SG.bottom() - top - 10));
       if (w === width && h === height) return;
       width = w;
       height = h;
@@ -254,19 +292,21 @@
     }
 
     function showWin() {
+      ramp.finished(help.stop()); // (how it went: on, the same again, or a step back)
       const trophies = el('div', { class: 'dy-trophies panel-trophies', 'aria-hidden': 'true' }, spots.map(function () {
         return svg('svg', { viewBox: '-42 -50 84 76' }, [halo(), diya(0, 0, 60)]);
       }));
       trophies.querySelectorAll('.dy-diya').forEach(function (g) { g.classList.add('lit'); });
-      const panel = SG.winPanel(t('dy.win', spots.length), trophies, newGame, '#/diya/levels');
+      const panel = SG.winPanel(t('dy.win', spots.length), trophies, nextRound, { next: t('dy.next') });
       stage.textContent = '';
       board = null;
       stage.appendChild(panel);
       panel.querySelector('.panel-title').focus();
     }
 
-    function newGame() {
+    function startRound() {
       timers.clear();
+      level = ramp.now();
       reached = 0;
       lit = 1; // the first diya is already burning: the light starts from it
       done = false;
@@ -275,25 +315,33 @@
       render();
       const wrap = board.parentNode;
       const wide = wrap.clientWidth >= SG.bottom() - wrap.getBoundingClientRect().top;
-      spots = route(level.diyas, wide);
+      // where the diyas sit comes from the level's own seed (one way for a wide screen, one for a tall)
+      spots = SG.withSeed(level.seed * 10 + (wide ? 1 : 0), function () { return route(level.diyas, wide); });
       bends = spots.map(function (s, i) { return level.bend * (i % 2 ? -1 : 1); });
       statusEl.textContent = t('dy.start');
       layout();
+      // The first time the game starts, or every dot has to be reached in turn: help showing at first
+      const before = ramp.levels[ramp.index() - 1];
+      help.start(ramp.index(), ramp.fresh() && (!before || level.reach < before.reach));
+    }
+
+    function nextRound() {
+      ramp.next();
+      startRound();
     }
 
     window.addEventListener('resize', layout);
-    newGame();
+    startRound();
 
     return {
-      newGame: newGame,
       resize: layout,
-      progress: function () {
-        return done || lit < 2 ? null : t('dy.progress', lit, spots.length);
-      },
+      underWay: function () { return !done && lit > 1; },
       destroy: function () {
         timers.clear();
+        help.stop();
         window.removeEventListener('resize', layout);
       },
+      help: help, // for the playtest
       // for the playtest: where the dots are on the screen, and a jump to the finish screen
       peek: function () {
         const r = board.getBoundingClientRect();
@@ -302,6 +350,10 @@
       finish: function () {
         timers.clear();
         showWin();
+      },
+      step: function (i) {
+        ramp.set(i);
+        startRound();
       }
     };
   }
@@ -332,29 +384,12 @@
     return svg('svg', { class: 'illus', viewBox: '0 0 120 90', 'aria-hidden': 'true' }, parts);
   }
 
-  // A line of dots with a diya at each stop
-  function preview(levelKey) {
-    const n = LEVELS[levelKey].diyas;
-    const parts = [svg('rect', { x: 0, y: 0, width: 100, height: 100, rx: 14, class: 'fill-deep' })];
-    let d = 'M';
-    for (let i = 0; i < n; i++) {
-      const x = 12 + 76 * i / (n - 1), y = 50 + (i % 2 ? -18 : 18);
-      d += (i ? ' L' : '') + x + ' ' + y;
-    }
-    parts.push(svg('path', { d: d, fill: 'none', stroke: '#FFD54F', 'stroke-width': 3, 'stroke-dasharray': '1 6', 'stroke-linecap': 'round' }));
-    for (let i = 0; i < n; i++) {
-      parts.push(svg('circle', { cx: 12 + 76 * i / (n - 1), cy: 50 + (i % 2 ? -18 : 18), r: 6.5, fill: i ? '#C7702E' : '#FF9800', stroke: '#FFD54F', 'stroke-width': 1.5 }));
-    }
-    return svg('svg', { class: 'level-art', viewBox: '0 0 100 100', 'aria-hidden': 'true' }, parts);
-  }
-
   SG.registerGame({
     key: 'diya',
     text: 'dy',
-    levels: LEVELS,
     mount: mount,
-    illustration: illustration,
-    preview: preview,
-    detail: function (levelKey) { return SG.t('dy.level.' + levelKey); }
+    illustration: illustration
   });
+
+  SG.diya = {}; // (the levels are SG.levelsOf('diya'))
 })(window.SG);

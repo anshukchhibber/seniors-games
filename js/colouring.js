@@ -1,7 +1,9 @@
 // Colouring Book: choose a colour, then tap part of the picture to fill it. No lines to stay
 // inside and nothing to get wrong - a part can be recoloured any time, and Undo takes back the
-// last colour. Every picture is kept as it is coloured, so the chooser page doubles as the
-// player's gallery, and each picture carries on where it was left.
+// last colour. The pictures come one after another, from the simplest to the most detailed; each
+// language has its own (js/levels/colouring.js): a kolam in Tamil, phulkari in Punjabi, an Eid
+// lantern in Urdu... Never a deity, a religious figure or sacred writing
+// (docs/research/levels-research-2026-11.md).
 (function (SG) {
   'use strict';
 
@@ -39,6 +41,126 @@
   const CLOUD = 'c-4 0-6-4-3-7 0-5 6-7 9-4 2-5 10-5 12 1 5-1 8 3 6 7 0 3-3 4-5 3z'; // drawn from wherever it starts
 
   const PICTURES = {
+    // A mango with two leaves: the fewest parts of all
+    mango: { en: 'Mango', hi: 'आम', parts: [
+      ['bg', 'rect', { x: 0, y: 0, width: 100, height: 100 }],
+      ['leafL', 'path', { d: 'M49 25C38 9 20 9 11 17 21 29 38 31 49 25z' }],
+      ['leafR', 'path', { d: 'M51 25C62 8 82 9 89 18 78 30 62 31 51 25z' }],
+      ['-', 'path', { d: 'M14 17C26 20 38 22 49 25M86 18C74 21 62 23 51 25M50 23V32', fill: 'none' }],
+      ['fruit', 'path', { d: 'M50 31C73 29 86 49 83 67 80 86 62 95 45 92 27 89 15 74 20 55 24 41 35 32 50 31z' }],
+      ['blush', 'ellipse', { cx: 64, cy: 56, rx: 11, ry: 16, transform: 'rotate(-20 64 56)' }]
+    ] },
+
+    // A cup of chai on its saucer, steaming
+    cup: { en: 'Cup of tea', hi: 'चाय', parts: [
+      ['bg', 'rect', { x: 0, y: 0, width: 100, height: 100 }],
+      ['-', 'path', { d: 'M38 30C34 24 42 20 38 12M50 30C46 24 54 20 50 12M62 30C58 24 66 20 62 12', fill: 'none' }],
+      ['saucer', 'ellipse', { cx: 50, cy: 84, rx: 43, ry: 11 }],
+      ['handle', 'path', { d: 'M74 45C93 43 95 71 72 73L73 64C84 63 84 53 74 54z' }],
+      ['cup', 'path', { d: 'M21 40H79L73 76C72 81 68 84 63 84H37C32 84 28 81 27 76z' }],
+      ['band', 'path', { d: 'M24 54H76L75 63H25z' }],
+      ['tea', 'ellipse', { cx: 50, cy: 40, rx: 29, ry: 6 }]
+    ] },
+
+    // A fish in the water
+    fish: { en: 'Fish', hi: 'मछली', parts: [
+      ['water', 'rect', { x: 0, y: 0, width: 100, height: 100 }],
+      ['-', 'path', { d: 'M88 22A4 4 0 1 0 88.1 22M80 34A3 3 0 1 0 80.1 34', fill: 'none' }],
+      ['tail', 'path', { d: 'M74 50L95 29C91 42 91 58 95 71z' }],
+      ['finTop', 'path', { d: 'M35 32C41 16 58 16 64 34z' }],
+      ['finBottom', 'path', { d: 'M39 68C45 83 58 83 61 66z' }],
+      ['body', 'path', { d: 'M7 50C22 25 61 24 78 50 61 76 22 75 7 50z' }],
+      ['stripe', 'path', { d: 'M44 29C50 40 50 60 44 71L56 70C61 58 61 42 56 30z' }],
+      ['gill', 'path', { d: 'M30 34C36 42 36 58 30 66L23 62C28 55 28 45 23 38z' }],
+      ['eye', 'circle', { cx: 17, cy: 46, r: 5.5 }]
+    ] },
+
+    // An Eid lantern, under a crescent moon and a star
+    lantern: { en: 'Lantern', hi: 'लालटेन', parts: [
+      ['sky', 'rect', { x: 0, y: 0, width: 100, height: 100 }],
+      ['moon', 'path', { d: 'M30 6A20 20 0 0 0 30 46A26 26 0 0 1 30 6z' }],
+      ['star', 'path', { d: 'M52.0 13.0 54.2 18.9 60.6 19.2 55.6 23.2 57.3 29.3 52.0 25.8 46.7 29.3 48.4 23.2 43.4 19.2 49.8 18.9z' }],
+      ['-', 'path', { d: 'M70 0V16', fill: 'none' }],
+      ['cap', 'path', { d: 'M58 18C60 12 80 12 82 18L78 30H62z' }],
+      ['panelL', 'path', { d: 'M58 32H65V72H58L52 52z' }],
+      ['panelM', 'path', { d: 'M65 32H75V72H65z' }],
+      ['panelR', 'path', { d: 'M75 32H82L88 52 82 72H75z' }],
+      ['flame', 'path', { d: 'M70 41C77 49 77 57 70 63 63 57 63 49 70 41z' }],
+      ['base', 'path', { d: 'M53 72H87L82 83H58z' }],
+      ['ground', 'rect', { x: 0, y: 88, width: 100, height: 12 }]
+    ] },
+
+    // A kolam, as it is drawn on the doorstep: loops round a centre, and the dots it is drawn on
+    kolam: { en: 'Kolam', hi: 'कोलम', parts: [
+      ['floor', 'rect', { x: 0, y: 0, width: 100, height: 100 }],
+      ['loop', 'path', { d: 'M50 4A46 46 0 1 1 49.9 4zM50 12A38 38 0 1 0 50.1 12z', 'fill-rule': 'evenodd' }]
+    ].concat(ring(4, 0, function (i, a) {
+      return ['petal' + i, 'path', { d: 'M50 14C63 24 63 37 50 45 37 37 37 24 50 14z', transform: 'rotate(' + a + ' 50 50)' }, 'petal'];
+    })).concat(ring(4, 45, function (i, a) {
+      return ['leaf' + i, 'path', { d: 'M50 21C57 27 57 35 50 40 43 35 43 27 50 21z', transform: 'rotate(' + a + ' 50 50)' }, 'leaf'];
+    })).concat([
+      ['centre', 'path', { d: 'M50 39L61 50 50 61 39 50z' }]
+    ]).concat([[7, 7], [93, 7], [7, 93], [93, 93]].map(function (d) {
+      return ['-', 'circle', { cx: d[0], cy: d[1], r: 2.2, fill: INK }];
+    })) },
+
+    // Phulkari: the bright diamonds of Punjab's embroidery
+    phulkari: { en: 'Phulkari', hi: 'फुलकारी', parts: [
+      ['cloth', 'rect', { x: 0, y: 0, width: 100, height: 100 }],
+      ['cornerTL', 'path', { d: 'M0 0H42L0 42z' }, 'corner'],
+      ['cornerTR', 'path', { d: 'M100 0H58L100 42z' }, 'corner'],
+      ['cornerBL', 'path', { d: 'M0 100H42L0 58z' }, 'corner'],
+      ['cornerBR', 'path', { d: 'M100 100H58L100 58z' }, 'corner'],
+      ['diamond', 'path', { d: 'M50 6L94 50 50 94 6 50z' }],
+      ['north', 'path', { d: 'M50 14L64 30 50 46 36 30z' }, 'upDown'],
+      ['south', 'path', { d: 'M50 54L64 70 50 86 36 70z' }, 'upDown'],
+      ['west', 'path', { d: 'M14 50L30 36 46 50 30 64z' }, 'sides'],
+      ['east', 'path', { d: 'M54 50L70 36 86 50 70 64z' }, 'sides'],
+      ['centre', 'path', { d: 'M50 40L59 50 50 60 41 50z' }]
+    ] },
+
+    // A hand with mehndi, for a wedding or Eid or Karva Chauth
+    mehndi: { en: 'Mehndi', hi: 'मेहंदी', parts: [
+      ['bg', 'rect', { x: 0, y: 0, width: 100, height: 100 }],
+      ['thumb', 'path', { d: 'M31 64C22 57 15 46 18 40 21 34 28 37 32 42L39 52z' }],
+      ['finger1', 'rect', { x: 31, y: 20, width: 11, height: 36, rx: 5.5 }],
+      ['finger2', 'rect', { x: 44, y: 11, width: 11, height: 44, rx: 5.5 }],
+      ['finger3', 'rect', { x: 57, y: 15, width: 11, height: 41, rx: 5.5 }],
+      ['finger4', 'rect', { x: 70, y: 26, width: 10, height: 32, rx: 5 }],
+      ['-', 'path', { d: 'M33 28H40M46 19H53M59 23H66M72 34H78', fill: 'none' }],
+      ['palm', 'path', { d: 'M30 52C30 47 34 45 38 45H72C77 45 80 48 80 53V74C80 86 70 92 55 92 40 92 30 86 30 74z' }],
+      ['mandala', 'circle', { cx: 55, cy: 69, r: 14 }],
+      ['dot', 'circle', { cx: 55, cy: 69, r: 6 }],
+      ['bangle', 'rect', { x: 36, y: 90, width: 38, height: 10, rx: 3 }]
+    ] },
+
+    // A peacock, with its tail spread
+    peacock: { en: 'Peacock', hi: 'मोर', parts: [
+      ['bg', 'rect', { x: 0, y: 0, width: 100, height: 100 }],
+      ['fan', 'path', { d: 'M8 72A42 42 0 0 1 92 72z' }]
+    ].concat([[20.9, 59.4, 70], [30.9, 45.6, 38], [69.1, 45.6, -38], [79.1, 59.4, -70]].map(function (e, i) {
+      return ['eye' + i, 'ellipse', { cx: e[0], cy: e[1], rx: 6.5, ry: 9, transform: 'rotate(' + e[2] + ' ' + e[0] + ' ' + e[1] + ')' }];
+    })).concat([[20.9, 59.4], [30.9, 45.6], [69.1, 45.6], [79.1, 59.4]].map(function (e) {
+      return ['-', 'circle', { cx: e[0], cy: e[1], r: 2.4, fill: INK }];
+    })).concat([
+      ['-', 'path', { d: 'M51 22L47 12M54 22V11M57 22L61 12', fill: 'none' }],
+      ['body', 'path', { d: 'M44 92C35 82 37 66 45 58 51 54 58 57 60 66 62 78 58 88 51 92z' }],
+      ['neck', 'path', { d: 'M47 60C43 48 43 36 47 28 51 23 58 25 58 31 56 41 54 50 56 60z' }],
+      ['head', 'circle', { cx: 53, cy: 27, r: 6.5 }],
+      ['-', 'path', { d: 'M59 26L66 28 59 30z', fill: INK }],
+      ['wing', 'path', { d: 'M48 67C55 65 61 72 59 82 55 88 48 86 46 80 45 74 46 70 48 67z' }],
+      ['ground', 'rect', { x: 0, y: 92, width: 100, height: 8 }]
+    ]) },
+
+    // A star pattern, as on tiles and screens: two squares, an octagon, a centre
+    star: { en: 'Star pattern', hi: 'सितारा', parts: [
+      ['bg', 'rect', { x: 0, y: 0, width: 100, height: 100 }],
+      ['square', 'rect', { x: 20, y: 20, width: 60, height: 60 }],
+      ['diamond', 'path', { d: 'M50 8L92 50 50 92 8 50z' }],
+      ['octagon', 'path', { d: 'M59.6 26.9 73.1 40.4 73.1 59.6 59.6 73.1 40.4 73.1 26.9 59.6 26.9 40.4 40.4 26.9z' }],
+      ['centre', 'circle', { cx: 50, cy: 50, r: 11 }]
+    ] },
+
     flower: { en: 'Flower', hi: 'फूल', parts: [
       ['bg', 'rect', { x: 0, y: 0, width: 100, height: 100 }],
       ['stem', 'path', { d: 'M46.5 40H53.5V77H46.5z' }],
@@ -135,35 +257,17 @@
     ]) }
   };
 
-  const SIDE_BY_SIDE = '(min-width: 640px) and (orientation: landscape)'; // keep in step with style.css
+  // Which pictures each language colours, and in what order, is in js/levels/colouring.js.
 
-  function saved(key) {
-    try {
-      return JSON.parse(SG.store.get('col.' + key, '{}')) || {};
-    } catch (e) {
-      return {};
-    }
-  }
+  // A gentle nudge, and the only one: after this long with nothing coloured at the start of a
+  // picture, the chosen colour glows and the status line says again to tap the picture. Pausing is
+  // part of the pleasure here, so there is no more help than that (the research's advice).
+  const NUDGE_S = 60;
 
-  function save(key, fills) {
-    SG.store.set('col.' + key, JSON.stringify(fills));
-  }
-
-  // The tap targets: a group counts once.
-  function targets(picture) {
-    const seen = {};
-    return picture.parts.filter(function (p) {
-      if (p[0] === '-') return false;
-      const id = p[3] || p[0];
-      if (seen[id]) return false;
-      seen[id] = true;
-      return true;
-    }).length;
-  }
 
   function colourName(value) {
     const c = COLOURS.filter(function (x) { return x.value === value; })[0] || COLOURS[0];
-    return c[SG.lang] || c.en;
+    return SG.name(c);
   }
 
   // Draws a picture with its colours. `live`: every part is a control (focusable, labelled).
@@ -200,11 +304,11 @@
     return svg('svg', { class: className, viewBox: '0 0 100 100', 'aria-hidden': live ? 'false' : 'true' }, nodes);
   }
 
-  function mount(stage, pictureKey) {
-    const picture = PICTURES[pictureKey];
+  function mount(stage) {
     const t = SG.t;
+    const ramp = SG.levels('colouring', { cycle: true });
 
-    let fills, history, colour, pressedPart, pointerId, finished, booth, spreads = 0;
+    let picture, fills, history, colour, pressedPart, pointerId, finished, booth, spreads = 0, nudgeTimer = null;
     let layoutEl, pictureBox, pictureSvg, palette, swatches, tools, statusEl, currentEl;
 
     function render() {
@@ -226,7 +330,7 @@
         const button = el('button', {
           class: 'col-swatch pressable' + (c.value === BLANK ? ' col-swatch-white' : ''),
           type: 'button',
-          'aria-label': c[SG.lang] || c.en
+          'aria-label': SG.name(c)
         }, [SG.icon('check')]);
         button.style.setProperty('--swatch', c.value);
         SG.onTap(button, function () { choose(c.value); });
@@ -253,12 +357,12 @@
     // The picture gets all the room the palette leaves.
     function layout() {
       if (!pictureBox) return;
-      const sideBySide = window.matchMedia(SIDE_BY_SIDE).matches;
+      const sideBySide = SG.sideBySide();
       const top = pictureBox.getBoundingClientRect().top + window.pageYOffset;
       const side = layoutEl.querySelector('.col-side');
       const availW = sideBySide ? layoutEl.clientWidth - side.offsetWidth - 28 : layoutEl.clientWidth;
       const availH = SG.bottom() - top - (sideBySide ? 0 : side.offsetHeight + 16) - 10;
-      const size = Math.floor(SG.clamp(Math.min(availW, availH), 150, 760));
+      const size = Math.floor(SG.clamp(Math.min(availW, availH), 120, 760));
       pictureBox.style.width = size + 'px';
       pictureBox.style.height = size + 'px';
     }
@@ -293,8 +397,8 @@
         fills[n.getAttribute('data-part')] = colour;
         n.setAttribute('fill', colour);
       });
+      swatches.forEach(function (b) { b.classList.remove('cue-look'); });
       if (e && nodes.length === 1) spread(node, before[0], e);
-      save(pictureKey, fills);
       SG.sound.good(SG.rand(8));
       statusEl.textContent = t('col.colour', colourName(colour));
     }
@@ -370,7 +474,6 @@
         else fills[s.part] = s.was;
         pictureSvg.querySelector('[data-part="' + s.part + '"]').setAttribute('fill', s.was);
       });
-      save(pictureKey, fills);
       SG.sound.tap();
       statusEl.textContent = t('col.undone');
     }
@@ -386,21 +489,20 @@
       }
       SG.sound.win();
       finished = true;
+      clearTimeout(nudgeTimer);
+      ramp.finished('easy'); // (nothing to get wrong: on to the next picture)
       showFinished();
     }
 
     // The finished picture, with a photo button: a selfie with the masterpiece
     function showFinished() {
       if (booth) { booth.stop(); booth = null; }
-      const name = picture[SG.lang] || picture.en;
-      const panel = SG.winPanel(t('col.doneText', name), null, keepColouring, '#/colouring/levels', {
+      const panel = SG.winPanel('', null, nextRound, {
         title: t('col.doneTitle'),
         art: draw(picture, fills, 'col-finished', false),
-        again: t('col.keep'),
-        againIcon: 'play',
-        back: t('col.another'),
-        backIcon: 'picture',
-        photo: function () { booth = SG.photoBooth(stage, draw(picture, fills, '', false), showFinished); }
+        next: t('col.next'),
+        photo: function () { booth = SG.photoBooth(stage, draw(picture, fills, '', false), showFinished); },
+        other: { text: t('col.keep'), icon: 'back', onTap: keepColouring }
       });
       stage.textContent = '';
       pictureBox = null;
@@ -408,6 +510,7 @@
       panel.querySelector('.panel-title').focus();
     }
 
+    // Back to the same picture, as it was left
     function keepColouring() {
       if (booth) { booth.stop(); booth = null; }
       finished = false;
@@ -415,38 +518,52 @@
       layout();
     }
 
-    // "Start Again": a clean, white copy of the picture.
-    function newGame() {
+    // A clean, white picture: the next one along
+    function startRound() {
+      picture = PICTURES[ramp.now().picture];
       fills = {};
-      save(pictureKey, fills);
       history = [];
       keepColouring();
+      clearTimeout(nudgeTimer);
+      nudgeTimer = setTimeout(nudge, NUDGE_S * 1000);
     }
 
-    fills = saved(pictureKey);
-    history = [];
+    function nudge() {
+      if (finished || coloured() || !swatches) return;
+      if (!stage.isConnected || stage.closest('[hidden]')) { nudgeTimer = setTimeout(nudge, 5000); return; }
+      const chosen = swatches[COLOURS.findIndex(function (c) { return c.value === colour; })];
+      if (chosen) chosen.classList.add('cue-look');
+      statusEl.textContent = t('col.colour', colourName(colour));
+    }
+
+    function nextRound() {
+      ramp.next();
+      startRound();
+    }
+
     pointerId = null;
     colour = SG.store.get('col.colour', COLOURS[0].value);
     if (!COLOURS.some(function (c) { return c.value === colour; })) colour = COLOURS[0].value;
     window.addEventListener('resize', layout);
-    keepColouring();
+    startRound();
 
     return {
-      newGame: newGame,
       resize: layout,
-      // Nothing to carry on with once the picture has been finished (it is kept either way).
-      progress: function () {
-        const n = coloured();
-        return n && !finished ? t('col.progress', n) : null;
-      },
+      underWay: function () { return !finished && coloured() > 0; },
       destroy: function () {
         if (booth) booth.stop();
+        clearTimeout(nudgeTimer);
         window.removeEventListener('resize', layout);
       },
-      // for the playtest: colour every part and press "I'm Finished"
+      nudge: nudge, // for the playtest
+      // for the playtest: colour every part and press "I'm Finished", or go to a picture
       finish: function () {
         picture.parts.forEach(function (p, i) { if (p[0] !== '-') fills[p[0]] = COLOURS[i % 11].value; });
         finish();
+      },
+      step: function (i) {
+        ramp.set(i);
+        startRound();
       }
     };
   }
@@ -478,16 +595,9 @@
   SG.registerGame({
     key: 'colouring',
     text: 'col',
-    levels: PICTURES,
-    chooser: true, // opening the game shows the pictures first: they are the player's gallery too
     mount: mount,
-    illustration: illustration,
-    // The chooser shows each picture as it was left: it is the player's gallery too.
-    preview: function (key) { return draw(PICTURES[key], saved(key), 'level-art level-art-col', false); },
-    levelName: function (key) { return PICTURES[key][SG.lang] || PICTURES[key].en; },
-    detail: function (key) {
-      const n = Object.keys(saved(key)).length;
-      return SG.t('col.detail', targets(PICTURES[key])) + (n ? ' ' + SG.t('col.started') : '');
-    }
+    illustration: illustration
   });
+
+  SG.colouring = { pictures: PICTURES, draw: draw, nudgeSeconds: NUDGE_S }; // for the playtest and tests/check-levels.mjs
 })(window.SG);

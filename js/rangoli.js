@@ -2,8 +2,10 @@
 // way round the centre, mirrored - so whatever is tapped, the rangoli comes out balanced and
 // beautiful. Taps snap to the faint guide dots, the way rangoli is laid out on dots.
 //
-// Nothing can go wrong: Undo takes back the last tap, and each design is kept, so the level page
-// (Square, Flower, Star) doubles as the gallery.
+// Nothing can go wrong: Undo takes back the last tap. The floors are levels (js/levels/rangoli.js):
+// at first only dots and a few colours, going round 4 times; then petals, more colours, 6 times,
+// diamonds, rings, 8 times. Some later floors show a faint traditional pattern - a flower, a white
+// kolam of dots and rings, a star, an alpana of petals - to follow if one likes. It is never needed.
 (function (SG) {
   'use strict';
 
@@ -31,16 +33,21 @@
   };
   const SHAPE_KEYS = Object.keys(SHAPES);
 
-  // How many times a mark goes round the centre (and each is mirrored too)
-  const LEVELS = {
-    square: { n: 4, en: 'Square', hi: 'चौकोर' },
-    flower: { n: 6, en: 'Flower', hi: 'फूल' },
-    star: { n: 8, en: 'Star', hi: 'तारा' }
+  // The faint patterns some floors show, to follow if one likes: marks by ring (0: the centre,
+  // 1-5 outwards) and step round it (0: on the mirror line), drawn in white.
+  const GUIDES = {
+    flower: [{ ring: 1, step: 0, shape: 'petal' }, { ring: 2, step: 1, shape: 'dot' }, { ring: 3, step: 0, shape: 'petal' }, { ring: 4, step: 2, shape: 'dot' }],
+    flower2: [{ ring: 1, step: 0, shape: 'diamond' }, { ring: 2, step: 0, shape: 'petal' }, { ring: 3, step: 2, shape: 'dot' }, { ring: 4, step: 0, shape: 'diamond' }],
+    kolam: [{ ring: 0, step: 0, shape: 'ring' }, { ring: 1, step: 0, shape: 'dot' }, { ring: 2, step: 1, shape: 'ring' }, { ring: 3, step: 0, shape: 'dot' }, { ring: 4, step: 2, shape: 'ring' }],
+    star: [{ ring: 1, step: 0, shape: 'diamond' }, { ring: 2, step: 0, shape: 'diamond' }, { ring: 3, step: 1, shape: 'petal' }, { ring: 5, step: 0, shape: 'dot' }],
+    alpana: [{ ring: 0, step: 0, shape: 'dot' }, { ring: 1, step: 0, shape: 'petal' }, { ring: 2, step: 1, shape: 'petal' }, { ring: 3, step: 0, shape: 'petal' }, { ring: 4, step: 2, shape: 'dot' }, { ring: 5, step: 0, shape: 'petal' }]
   };
+  // A gentle nudge, the only one: after this long with nothing on the floor, the chosen colour
+  // glows and the status line says again to tap the floor (as in the Colouring Book)
+  const NUDGE_S = 60;
 
   const RINGS = [0, 17, 32, 47, 62, 77]; // radius of each circle of guide dots, on a board 200 across
   const FLOOR = '#5B2A22';
-  const SIDE_BY_SIDE = '(min-width: 640px) and (orientation: landscape)'; // keep in step with style.css
 
   // How many guide dots go round a ring: a whole number of dots for each turn of the pattern, as
   // many as fit about 12 apart. Dots between the mirror lines are what make a tap come out twice
@@ -74,11 +81,11 @@
     return out;
   }
 
-  function stampNodes(stamp, level, points) {
+  function stampNodes(stamp, n, points) {
     const point = points[stamp.p];
     const shape = SHAPES[stamp.shape];
     const scale = point.r ? 0.8 + point.ring * 0.13 : 1.5;
-    return copies(point, LEVELS[level].n).map(function (a) {
+    return copies(point, n).map(function (a) {
       const node = shape.draw();
       const ring = stamp.shape === 'ring';
       node.setAttribute('fill', ring ? 'none' : stamp.colour);
@@ -89,49 +96,49 @@
     });
   }
 
-  // The floor with its guide dots, and the design on it
-  function drawBoard(level, stamps, className, withDots) {
-    const points = guidePoints(LEVELS[level].n);
+  // Where a pattern's marks go, as guide dot numbers
+  function guideStamps(name, n, points) {
+    return (GUIDES[name] || []).map(function (g) {
+      return { p: points.findIndex(function (pt) { return pt.ring === g.ring && (g.ring === 0 || pt.step === g.step); }), shape: g.shape, colour: '#FFFFFF' };
+    }).filter(function (g) { return g.p >= 0; });
+  }
+
+  // The floor with its guide dots, and the design on it. `n`: how many times each mark goes round.
+  // `guide`: a faint pattern to follow (only on the floor being played, never on the finished one).
+  function drawBoard(n, stamps, className, withDots, guide) {
+    const points = guidePoints(n);
     const parts = [svg('rect', { x: -100, y: -100, width: 200, height: 200, rx: 14, fill: FLOOR })];
+    if (guide) {
+      const faint = svg('g', { class: 'rg-guide', opacity: 0.3 });
+      guideStamps(guide, n, points).forEach(function (st) { stampNodes(st, n, points).forEach(function (node) { faint.appendChild(node); }); });
+      parts.push(faint);
+    }
     if (withDots) {
       parts.push(svg('g', { class: 'rg-dots', fill: '#FFFFFF', 'fill-opacity': 0.32 }, points.map(function (p) {
         return svg('circle', { r: 1.6, transform: 'rotate(' + p.a + ') translate(0 ' + (-p.r) + ')' });
       })));
     }
     const design = svg('g', { class: 'rg-design' });
-    stamps.forEach(function (s) { stampNodes(s, level, points).forEach(function (n) { design.appendChild(n); }); });
+    stamps.forEach(function (s) { stampNodes(s, n, points).forEach(function (node) { design.appendChild(node); }); });
     parts.push(design);
     return svg('svg', { class: className, viewBox: '-100 -100 200 200', 'aria-hidden': withDots ? 'false' : 'true' }, parts);
   }
 
-  function saved(level) {
-    try {
-      const list = JSON.parse(SG.store.get('rg.' + level, '[]'));
-      return Array.isArray(list) ? list : [];
-    } catch (e) {
-      return [];
-    }
-  }
-
-  function save(level, stamps) {
-    SG.store.set('rg.' + level, JSON.stringify(stamps));
-  }
-
   function colourName(value) {
     const c = COLOURS.filter(function (x) { return x.value === value; })[0] || COLOURS[0];
-    return c[SG.lang] || c.en;
+    return SG.name(c);
   }
 
-  function mount(stage, levelKey) {
+  function mount(stage) {
     const t = SG.t;
-    const n = LEVELS[levelKey].n;
-    const points = guidePoints(n);
+    const ramp = SG.levels('rangoli');
 
-    let stamps, colour, shape, finished, pointerId, cursor, booth;
+    let level, n, points, stamps, colour, shape, finished, pointerId, cursor, booth, nudgeTimer = null;
+    let colours, shapeKeys; // what this floor offers
     let layoutEl, boardBox, boardSvg, design, cursorEl, statusEl, currentEl, swatches, shapeBtns;
 
     function status() {
-      statusEl.textContent = t('rg.status', colourName(colour), SHAPES[shape][SG.lang] || SHAPES[shape].en);
+      statusEl.textContent = t('rg.status', colourName(colour), SG.name(SHAPES[shape]));
     }
 
     function render() {
@@ -139,7 +146,7 @@
       statusEl = el('p', { class: 'status rg-status', role: 'status' });
       currentEl = el('span', { class: 'rg-current', 'aria-hidden': 'true' });
 
-      boardSvg = drawBoard(levelKey, stamps, 'rg-board', true);
+      boardSvg = drawBoard(n, stamps, 'rg-board', true, level.guide);
       boardSvg.setAttribute('role', 'img');
       boardSvg.setAttribute('tabindex', '0');
       boardSvg.setAttribute('aria-label', t('rg.board'));
@@ -154,16 +161,16 @@
       boardSvg.addEventListener('blur', function () { cursorEl.style.display = 'none'; });
       boardBox = el('div', { class: 'rg-board-box' }, [boardSvg]);
 
-      shapeBtns = SHAPE_KEYS.map(function (key) {
-        const b = el('button', { class: 'rg-shape pressable', type: 'button', 'aria-label': SHAPES[key][SG.lang] || SHAPES[key].en }, [
+      shapeBtns = shapeKeys.map(function (key) {
+        const b = el('button', { class: 'rg-shape pressable', type: 'button', 'aria-label': SG.name(SHAPES[key]) }, [
           svg('svg', { class: 'rg-shape-pic', viewBox: '-13 -13 26 26', 'aria-hidden': 'true' }, [SHAPES[key].draw()]),
           SG.icon('check')
         ]);
         SG.onTap(b, function () { chooseShape(key); });
         return b;
       });
-      swatches = COLOURS.map(function (c) {
-        const b = el('button', { class: 'col-swatch rg-swatch pressable', type: 'button', 'aria-label': c[SG.lang] || c.en }, [SG.icon('check')]);
+      swatches = colours.map(function (c) {
+        const b = el('button', { class: 'col-swatch rg-swatch pressable', type: 'button', 'aria-label': SG.name(c) }, [SG.icon('check')]);
         b.style.setProperty('--swatch', c.value);
         SG.onTap(b, function () { chooseColour(c.value); });
         return b;
@@ -191,23 +198,23 @@
     // The floor gets all the room the tools leave
     function layout() {
       if (!boardBox) return;
-      const sideBySide = window.matchMedia(SIDE_BY_SIDE).matches;
+      const sideBySide = SG.sideBySide();
       const top = boardBox.getBoundingClientRect().top;
       const side = layoutEl.querySelector('.col-side');
       const availW = sideBySide ? layoutEl.clientWidth - side.offsetWidth - 28 : layoutEl.clientWidth;
       const availH = SG.bottom() - top - (sideBySide ? 0 : side.offsetHeight + 16) - 10;
-      const size = Math.floor(SG.clamp(Math.min(availW, availH), 130, 760));
+      const size = Math.floor(SG.clamp(Math.min(availW, availH), 120, 760));
       boardBox.style.width = size + 'px';
       boardBox.style.height = size + 'px';
     }
 
     function showChosen() {
-      swatches.forEach(function (b, i) { b.setAttribute('aria-pressed', String(COLOURS[i].value === colour)); });
+      swatches.forEach(function (b, i) { b.setAttribute('aria-pressed', String(colours[i].value === colour)); });
       shapeBtns.forEach(function (b, i) {
-        b.setAttribute('aria-pressed', String(SHAPE_KEYS[i] === shape));
+        b.setAttribute('aria-pressed', String(shapeKeys[i] === shape));
         // each shape button shows its shape in the chosen colour
         const pic = b.querySelector('.rg-shape-pic').firstChild;
-        if (SHAPE_KEYS[i] === 'ring') pic.setAttribute('stroke', colour);
+        if (shapeKeys[i] === 'ring') pic.setAttribute('stroke', colour);
         else pic.setAttribute('fill', colour);
       });
       currentEl.textContent = '';
@@ -237,11 +244,11 @@
     function stamp(p) {
       const s = { p: p, shape: shape, colour: colour };
       stamps.push(s);
-      save(levelKey, stamps);
-      stampNodes(s, levelKey, points).forEach(function (node) {
+      stampNodes(s, n, points).forEach(function (node) {
         if (!SG.reducedMotion()) node.classList.add('rg-new');
         design.appendChild(node);
       });
+      swatches.forEach(function (b) { b.classList.remove('cue-look'); });
       SG.sound.good(points[p].ring + SHAPE_KEYS.indexOf(shape));
       status();
     }
@@ -311,8 +318,7 @@
         return;
       }
       stamps.pop();
-      save(levelKey, stamps);
-      const fresh = drawBoard(levelKey, stamps, 'rg-board', true).querySelector('.rg-design');
+      const fresh = drawBoard(n, stamps, 'rg-board', true).querySelector('.rg-design');
       design.replaceWith(fresh);
       design = fresh;
       SG.sound.tap();
@@ -326,20 +332,20 @@
       }
       finished = true;
       SG.sound.win();
+      clearTimeout(nudgeTimer);
+      ramp.finished('easy'); // (nothing to get wrong: on to the next floor)
       showFinished();
     }
 
     // The finished rangoli, with a photo button: a selfie with the masterpiece
     function showFinished() {
       if (booth) { booth.stop(); booth = null; }
-      const panel = SG.winPanel(t('rg.doneText'), null, keepGoing, '#/rangoli/levels', {
+      const panel = SG.winPanel('', null, nextRound, {
         title: t('col.doneTitle'),
-        art: drawBoard(levelKey, stamps, 'col-finished rg-finished', false),
-        again: t('rg.keep'),
-        againIcon: 'play',
-        back: t('rg.another'),
-        backIcon: 'picture',
-        photo: function () { booth = SG.photoBooth(stage, drawBoard(levelKey, stamps, '', false), showFinished); }
+        art: drawBoard(n, stamps, 'col-finished rg-finished', false),
+        next: t('rg.next'),
+        photo: function () { booth = SG.photoBooth(stage, drawBoard(n, stamps, '', false), showFinished); },
+        other: { text: t('rg.keep'), icon: 'back', onTap: keepGoing }
       });
       stage.textContent = '';
       boardBox = null;
@@ -354,37 +360,59 @@
       layout();
     }
 
-    // "Start Again": a clean floor
-    function newGame() {
+    // A clean floor: the next one along, with what it offers
+    function startRound() {
+      level = ramp.now();
+      n = level.n;
+      points = guidePoints(n);
+      colours = COLOURS.slice(0, level.colours);
+      shapeKeys = level.shapes;
+      // the colour and shape last chosen, if this floor has them
+      colour = SG.store.get('rg.colour', COLOURS[1].value);
+      if (!colours.some(function (c) { return c.value === colour; })) colour = colours[1].value;
+      shape = SG.store.get('rg.shape', 'petal');
+      if (shapeKeys.indexOf(shape) === -1) shape = shapeKeys.indexOf('petal') === -1 ? shapeKeys[0] : 'petal';
       stamps = [];
-      save(levelKey, stamps);
+      cursor = { ring: 0, step: 0 };
       keepGoing();
+      clearTimeout(nudgeTimer);
+      nudgeTimer = setTimeout(nudge, NUDGE_S * 1000);
     }
 
-    stamps = saved(levelKey);
-    colour = SG.store.get('rg.colour', COLOURS[1].value);
-    if (!COLOURS.some(function (c) { return c.value === colour; })) colour = COLOURS[1].value;
-    shape = SG.store.get('rg.shape', 'petal');
-    if (!SHAPES[shape]) shape = 'petal';
+    function nudge() {
+      if (finished || stamps.length || !swatches) return;
+      if (!stage.isConnected || stage.closest('[hidden]')) { nudgeTimer = setTimeout(nudge, 5000); return; }
+      const chosen = swatches[colours.findIndex(function (c) { return c.value === colour; })];
+      if (chosen) chosen.classList.add('cue-look');
+      status();
+    }
+
+    function nextRound() {
+      ramp.next();
+      startRound();
+    }
+
     pointerId = null;
-    cursor = { ring: 0, step: 0 };
     window.addEventListener('resize', layout);
-    keepGoing();
+    startRound();
 
     return {
-      newGame: newGame,
       resize: layout,
-      progress: function () {
-        return stamps.length && !finished ? t('rg.progress') : null;
-      },
+      underWay: function () { return !finished && stamps.length > 0; },
       destroy: function () {
         if (booth) booth.stop();
+        clearTimeout(nudgeTimer);
         window.removeEventListener('resize', layout);
       },
+      nudge: nudge, // for the playtest
       // for the playtest: a few marks, then "I'm Finished"
       finish: function () {
         [0, 3, 9, 20].forEach(function (p) { stamp(p); });
         finish();
+      },
+      step: function (i) {
+        ramp.set(i);
+        startRound();
       }
     };
   }
@@ -398,7 +426,7 @@
       { p: 25, shape: 'petal', colour: '#FF9800' },
       { p: 42, shape: 'diamond', colour: '#29B6F6' }
     ];
-    const board = drawBoard('star', stamps, '', true);
+    const board = drawBoard(8, stamps, '', true);
     board.removeAttribute('class');
     board.setAttribute('x', 16);
     board.setAttribute('y', 1);
@@ -412,19 +440,9 @@
   SG.registerGame({
     key: 'rangoli',
     text: 'rg',
-    levels: LEVELS,
     mount: mount,
-    illustration: illustration,
-    // The level page shows each design as it was left: it is the player's gallery too.
-    preview: function (key) {
-      const stamps = saved(key);
-      return drawBoard(key, stamps, 'level-art level-art-rg', !stamps.length);
-    },
-    levelName: function (key) { return LEVELS[key][SG.lang] || LEVELS[key].en; },
-    detail: function (key) {
-      return SG.t('rg.detail', LEVELS[key].n) + (saved(key).length ? ' ' + SG.t('col.started') : '');
-    }
+    illustration: illustration
   });
 
-  SG.rangoli = { guidePoints: guidePoints, copies: copies }; // for the playtest
+  SG.rangoli = { guidePoints: guidePoints, copies: copies, guides: GUIDES, guideStamps: guideStamps, shapes: SHAPES, colours: COLOURS }; // for the playtest and tests/check-levels.mjs
 })(window.SG);

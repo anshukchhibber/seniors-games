@@ -1,5 +1,5 @@
-// Tile Match: every picture shows. Find the ones that are the same - two of a kind, or on the
-// Hard level three of a kind - and tap them. Looking and matching, with no memory strain.
+// Tile Match: every picture shows. Find the ones that are the same - two of a kind, and later
+// three of a kind - and tap them. Looking and matching, with no memory strain.
 //
 // Nothing is wrong: tapping two that differ just gives them a little shake and lets them go, and
 // the status line always says in words what just happened and what to do next.
@@ -8,11 +8,9 @@
 
   const el = SG.el;
 
-  const LEVELS = {
-    easy: { group: 2, sets: 4 },
-    medium: { group: 2, sets: 6 },
-    hard: { group: 3, sets: 4 }
-  };
+  // The levels - which pictures, pairs or threes - are in js/levels/tilematch.js: three pairs at
+  // first, up to twelve; then threes of a kind.
+  const MIN_TILE = 64; // px. If this many pictures would come out smaller on the screen, fewer are dealt.
 
   // Each picture: { pic, en, hi, group?, newer? }.
   //   group - look-alikes (the same colour and outline) are never dealt into one game, so "the
@@ -51,31 +49,35 @@
     { pic: '⏰', en: 'Clock', hi: 'घड़ी' }
   ];
 
-  const SETS = { en: CLASSIC, hi: INDIAN };
+  const SETS = { classic: CLASSIC, indian: INDIAN }; // a language says which (js/lang/*.js)
   const drawable = {}; // per picture set, worked out once
 
   const DOUBLE_TAP_MS = 600; // a second tap on the same tile sooner than this is an accident
   const WIN_PAUSE_MS = 2000;
 
-  function pickSymbols(count) {
-    const lang = SETS[SG.lang] ? SG.lang : 'en';
-    if (!drawable[lang]) {
-      drawable[lang] = SETS[lang].filter(function (entry) { return !entry.newer || SG.canDraw(entry.pic); });
+  // The level's pictures, from the language's picture set (any this tablet cannot draw left out)
+  function levelPictures(names) {
+    const set = SETS[SG.language().pictures] ? SG.language().pictures : 'classic';
+    if (!drawable[set]) {
+      drawable[set] = SETS[set].filter(function (entry) { return !entry.newer || SG.canDraw(entry.pic); });
     }
-    const groups = {};
-    return SG.shuffle(drawable[lang]).filter(function (entry) {
-      if (entry.group && groups[entry.group]) return false;
-      if (entry.group) groups[entry.group] = true;
-      return true;
-    }).slice(0, count);
+    return names.map(function (name) {
+      return drawable[set].filter(function (entry) { return entry.en === name; })[0];
+    }).filter(Boolean);
   }
 
-  function mount(stage, levelKey) {
-    const level = LEVELS[levelKey];
+  function mount(stage) {
     const t = SG.t;
     const timers = SG.timers();
+    const ramp = SG.levels('tilematch');
+    // Help that comes by itself when someone is stuck (js/help.js), always about one set of
+    // pictures: the one picked up, or the first not yet matched -
+    //   1. a soft glow on its first picture (or, once one is picked up, on the row its partner is in)
+    //   2. it is picked up, and a dashed ring is round its partner
+    //   3. the hand taps the partner
+    const help = SG.helper('tilematch', { stage: stage, cues: [nudge, pointTo, together], clear: clearCues });
 
-    let tiles, picked, found, done, lastTap;
+    let level, sets, tiles, picked, found, done, lastTap;
     let layoutEl, wrap, board, statusEl;
 
     function describe(tile) {
@@ -90,7 +92,7 @@
 
       tiles.forEach(function (tile) {
         tile.button = el('button', { class: 'tm-tile pressable', type: 'button', 'aria-label': describe(tile) }, [
-          el('span', { class: 'tm-face', 'aria-hidden': 'true', text: tile.symbol })
+          el('span', { class: 'tm-face', 'aria-hidden': 'true', text: tile.symbol }), SG.tapHand()
         ]);
         SG.onTap(tile.button, function () { tap(tile); });
         tile.button.addEventListener('animationend', function () { tile.button.classList.remove('tm-nope'); });
@@ -103,21 +105,26 @@
       statusEl.textContent = t(level.group === 3 ? 'tm.start3' : 'tm.start');
     }
 
-    // Pick the rows/columns split that gives the biggest tiles for this screen, then sit the
-    // game in the middle of the space - the top of a tablet is the hardest place to reach.
+    // The rows/columns split that gives the biggest tiles for `count` pictures on this screen.
+    function grid(count) {
+      const top = wrap.getBoundingClientRect().top;
+      const availW = wrap.clientWidth;
+      const gap = availW < 500 ? 10 : 16;
+      const best = SG.bestGrid(count, availW, SG.bottom() - top - 10, gap, true);
+      best.gap = gap;
+      return best;
+    }
+
+    // Pick the split that gives the biggest tiles, then sit the game in the middle of the
+    // space - the top of a tablet is the hardest place to reach.
     function layout() {
       if (!board) return;
       layoutEl.style.minHeight = '';
-      const top = wrap.getBoundingClientRect().top;
-      const availW = wrap.clientWidth;
-      const availH = SG.bottom() - top - 10;
-      const gap = availW < 500 ? 10 : 16;
-
-      const best = SG.bestGrid(tiles.length, availW, availH, gap, true);
-      const size = Math.floor(SG.clamp(best.cell, 64, 220));
+      const best = grid(tiles.length);
+      const size = Math.floor(SG.clamp(best.cell, MIN_TILE, 220));
       board.style.setProperty('--cols', best.cols);
       board.style.setProperty('--tile', size + 'px');
-      board.style.setProperty('--gap', gap + 'px');
+      board.style.setProperty('--gap', best.gap + 'px');
 
       const layoutTop = layoutEl.getBoundingClientRect().top;
       layoutEl.style.minHeight = Math.max(0, SG.bottom() - layoutTop - 4) + 'px';
@@ -126,6 +133,43 @@
     function setPicked(tile, on) {
       tile.button.classList.toggle('picked', on);
       tile.button.setAttribute('aria-pressed', String(on));
+    }
+
+    // ----- Help that comes by itself -----
+
+    // The set help is about: the one picked up, or the first not yet matched
+    function helpSet() {
+      const symbol = picked.length ? picked[0].symbol : (tiles.filter(function (x) { return !x.matched; })[0] || {}).symbol;
+      if (!symbol) return null;
+      const all = tiles.filter(function (x) { return x.symbol === symbol && !x.matched; });
+      return { first: picked[0] || all[0], partners: all.filter(function (x) { return x !== (picked[0] || all[0]) && picked.indexOf(x) === -1; }) };
+    }
+    function clearCues() {
+      if (!tiles) return;
+      tiles.forEach(function (x) { if (x.button) x.button.classList.remove('cue-look', 'cue-ring', 'cue-hand'); });
+    }
+    function nudge() {
+      const set = helpSet();
+      if (!set) return;
+      if (!picked.length) return set.first.button.classList.add('cue-look');
+      // the row its partner is in: "it is along here"
+      const top = set.partners[0].button.offsetTop;
+      tiles.forEach(function (x) { if (!x.matched && x.button.offsetTop === top) x.button.classList.add('cue-look'); });
+    }
+    function pointTo() {
+      const set = helpSet();
+      if (!set) return;
+      if (!picked.length) {
+        picked = [set.first];
+        setPicked(set.first, true);
+        statusEl.textContent = t(level.group === 3 ? 'tm.first3' : 'tm.first', set.first.name);
+      }
+      set.partners.forEach(function (x) { x.button.classList.add('cue-ring'); });
+    }
+    function together() {
+      pointTo();
+      const set = helpSet();
+      if (set && set.partners.length) set.partners[0].button.classList.add('cue-hand');
     }
 
     function tap(tile) {
@@ -152,12 +196,14 @@
         SG.sound.tap();
         statusEl.textContent = t('tm.notSame');
         SG.track.count('miss');
+        help.miss();
         return;
       }
 
       picked.push(tile);
       setPicked(tile, true);
       if (picked.length < level.group) {
+        help.busy();
         SG.sound.tap();
         statusEl.textContent = picked.length === 1
           ? t(level.group === 3 ? 'tm.first3' : 'tm.first', tile.name)
@@ -175,7 +221,8 @@
       });
       picked = [];
       found++;
-      const left = level.sets - found;
+      help.progress();
+      const left = sets - found;
       if (left === 0) {
         done = true;
         statusEl.textContent = t('tm.matchLast');
@@ -188,6 +235,7 @@
     }
 
     function showWin() {
+      ramp.finished(help.stop()); // (how it went: on, the same again, or a step back)
       const seen = {};
       const pictures = tiles.filter(function (tile) {
         if (seen[tile.symbol]) return false;
@@ -196,47 +244,71 @@
       });
       const trophies = el('div', { class: 'tm-trophies panel-trophies', 'aria-hidden': 'true' },
         pictures.map(function (tile) { return el('span', { text: tile.symbol }); }));
-      const panel = SG.winPanel(t('tm.win', level.sets), trophies, newGame, '#/tilematch/levels');
+      const panel = SG.winPanel(t('tm.win', sets), trophies, nextRound, { next: t('tm.next') });
       stage.textContent = '';
       board = null;
       stage.appendChild(panel);
       panel.querySelector('.panel-title').focus();
     }
 
-    function newGame() {
-      timers.clear();
-      const chosen = pickSymbols(level.sets);
+    // The level's first `sets` pictures, laid out from the level's own seed: the same level looks
+    // the same every time on a screen of this size
+    function deal() {
+      const chosen = levelPictures(level.pictures).slice(0, sets);
+      sets = chosen.length; // (a tablet that cannot draw some pictures may have fewer to deal)
       let all = [];
       for (let i = 0; i < level.group; i++) all = all.concat(chosen);
-      tiles = SG.shuffle(all).map(function (entry, index) {
-        return { index: index, symbol: entry.pic, name: entry[SG.lang] || entry.en, matched: false, button: null };
+      tiles = SG.withSeed(level.seed * 100 + sets, function () { return SG.shuffle(all); }).map(function (entry, index) {
+        return { index: index, symbol: entry.pic, name: SG.name(entry), matched: false, button: null };
       });
+      render();
+    }
+
+    function startRound() {
+      timers.clear();
+      level = ramp.now();
+      sets = level.pictures.length;
       picked = [];
       found = 0;
       done = false;
       lastTap = 0;
-      render();
+      deal();
+      // Too many to be big on this screen: fewer pictures instead. Decided before play starts.
+      while (sets > 4 && grid(sets * level.group).cell < MIN_TILE) {
+        sets--;
+        deal();
+      }
       layout();
+      // The first time the game starts, or threes come in: the first sets come with the help showing
+      const before = ramp.levels[ramp.index() - 1];
+      help.start(ramp.index(), ramp.fresh() && (!before || level.group > before.group));
+    }
+
+    function nextRound() {
+      ramp.next();
+      startRound();
     }
 
     window.addEventListener('resize', layout);
-    newGame();
+    startRound();
 
     return {
-      newGame: newGame,
       resize: layout,
-      // Shown on the level page while this game is under way, above its "Keep Playing" button.
-      progress: function () {
-        return done || !found ? null : t('tm.progress', found, level.sets);
-      },
+      underWay: function () { return !done && found > 0; },
       destroy: function () {
         timers.clear();
+        help.stop();
         window.removeEventListener('resize', layout);
       },
-      // for the playtest: jump to the finish screen
+      help: help, // for the playtest
+      // for the playtest: jump to the finish screen, or to a step
       finish: function () {
         timers.clear();
         showWin();
+      },
+      step: function (i) {
+        ramp.set(i);
+        startRound();
       }
     };
   }
@@ -264,10 +336,9 @@
   SG.registerGame({
     key: 'tilematch',
     text: 'tm',
-    levels: LEVELS,
     mount: mount,
-    illustration: illustration,
-    preview: function (levelKey) { return SG.squares(LEVELS[levelKey].sets * LEVELS[levelKey].group, 'level-art-tiles'); },
-    detail: function (levelKey) { return SG.t('tm.level.' + levelKey); }
+    illustration: illustration
   });
+
+  SG.tilematch = { sets: SETS }; // for the playtest, tests/check-levels.mjs and tests/make-tilematch-levels.mjs
 })(window.SG);
