@@ -53,6 +53,7 @@
 
     let level, spots, bends, path, reached, lit, done, pointerId, width, height;
     let layoutEl, statusEl, board, dotEls, diyaEls, trailEl, cueEl;
+    let strokeFrom = -1; // where the light was when this touch began
 
     function render() {
       stage.textContent = '';
@@ -174,7 +175,7 @@
       if (done || !cueEl) return;
       const ahead = stretchAhead();
       const a = ahead[0], b = ahead[ahead.length - 1];
-      const scale = SG.clamp(Math.min(width, height) / 300, 1, 1.8); // (the hand about 50px tall)
+      const scale = SG.clamp(Math.min(width, height) / 200, 1.4, 2.6); // (the hand 55-100px tall, as on the first-time page)
       cueEl.appendChild(svg('g', { class: 'demo-run', transform: 'translate(' + a.x + ' ' + a.y + ') scale(' + scale + ')' }, [
         SG.demoHand(0, 0, 'slide', (b.x - a.x) / scale, (b.y - a.y) / scale)
       ]));
@@ -241,7 +242,7 @@
     function touch(clientX, clientY) {
       const r = board.getBoundingClientRect();
       const x = (clientX - r.left) * width / r.width, y = (clientY - r.top) * height / r.height;
-      const catchR = level.catchPx * SG.clamp(Math.min(width, height) / 600, 0.85, 1.3);
+      const catchR = Math.max(28, level.catchPx * SG.clamp(Math.min(width, height) / 600, 0.85, 1.3)); // (never under 56px across)
       let best = -1;
       for (let i = reached + 1; i <= Math.min(reached + level.reach, path.length - 1); i++) {
         if (Math.hypot(path[i].x - x, path[i].y - y) <= catchR) best = i;
@@ -254,6 +255,7 @@
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       e.preventDefault();
       pointerId = e.pointerId;
+      strokeFrom = reached;
       try { board.setPointerCapture(e.pointerId); } catch (err) { /* older browsers */ }
       touch(e.clientX, e.clientY);
     }
@@ -266,7 +268,20 @@
     }
 
     function onUp(e) {
-      if (e.pointerId === pointerId) pointerId = null;
+      if (e.pointerId !== pointerId) return;
+      pointerId = null;
+      // A touch that lit nothing (a tap on the far diya, or a slide that missed the dots): the next
+      // dot pulses - "start here" - and it counts as a try, so the help comes sooner
+      if (!done && reached === strokeFrom) {
+        const dot = dotEls[reached + 1];
+        if (dot && !SG.reducedMotion()) {
+          dot.classList.remove('dy-pulse');
+          void dot.getBoundingClientRect(); // (so the pulse plays again)
+          dot.classList.add('dy-pulse');
+        }
+        SG.sound.tap();
+        help.miss();
+      }
     }
 
     // Keyboard: Enter, Space or the right arrow moves the light on one dot

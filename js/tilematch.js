@@ -78,6 +78,7 @@
     const help = SG.helper('tilematch', { stage: stage, cues: [nudge, pointTo, together], clear: clearCues });
 
     let level, sets, tiles, picked, found, done, lastTap;
+    let helpPicked = null; // the tile the help picked up for the player
     let layoutEl, wrap, board, statusEl;
 
     function describe(tile) {
@@ -161,6 +162,7 @@
       if (!set) return;
       if (!picked.length) {
         picked = [set.first];
+        helpPicked = set.first;
         setPicked(set.first, true);
         statusEl.textContent = t(level.group === 3 ? 'tm.first3' : 'tm.first', set.first.name);
       }
@@ -175,9 +177,11 @@
     function tap(tile) {
       if (done || tile.matched) return;
       const now = Date.now();
+      if (picked.indexOf(helpPicked) === -1) helpPicked = null; // (it was matched, or let go)
       if (picked.indexOf(tile) !== -1) {
-        // Tapping a chosen tile again lets it go (unless it was a quick accidental double tap)
-        if (now - lastTap < DOUBLE_TAP_MS) return;
+        // Tapping a chosen tile again lets it go (unless it was a quick accidental double tap) - but
+        // not the one the help picked up: tapping what the help shows is the natural thing to do
+        if (now - lastTap < DOUBLE_TAP_MS || tile === helpPicked) return;
         picked.splice(picked.indexOf(tile), 1);
         setPicked(tile, false);
         lastTap = now;
@@ -186,6 +190,20 @@
       }
       lastTap = now;
 
+      if (picked.length >= 2 && picked[0].symbol !== tile.symbol) {
+        // Two the same already, and a third that is not: only that one shakes. The two stay picked,
+        // so a right pair never looks wrong.
+        if (!SG.reducedMotion()) {
+          tile.button.classList.remove('tm-nope');
+          void tile.button.offsetWidth; // (so the shake plays again)
+          tile.button.classList.add('tm-nope');
+        }
+        SG.sound.tap();
+        statusEl.textContent = t('tm.oneMore', picked[0].name);
+        SG.track.count('miss');
+        help.miss();
+        return;
+      }
       if (picked.length && picked[0].symbol !== tile.symbol) {
         // Not the same: a little shake, and they are let go. Nothing is lost.
         [picked[0], tile].concat(picked.slice(1)).forEach(function (p) {
@@ -329,7 +347,7 @@
         parts.push(svg('path', { d: 'M' + (x + 26) + ' ' + (y + 3.3) + 'l2.2 2.2 4-4.4', fill: 'none', stroke: '#FFFFFF', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
       }
     });
-    if (opts && opts.demo) parts.push(SG.demoHand(28, 64, 'tap'));
+    if (opts && opts.demo) parts.push(SG.demoHand(60, 64, 'tap')); // (the second sunflower's middle)
     return svg('svg', { class: 'illus', viewBox: '0 0 120 90', 'aria-hidden': 'true' }, parts);
   }
 

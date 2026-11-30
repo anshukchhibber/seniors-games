@@ -559,6 +559,8 @@ try {
 
     await click(st.where[5].x, st.where[5].y);
     check(`${label}: tapping another number is met gently, and changes nothing`, (await statusText()) === 'That is 5. Find 1.' && (await js(`document.querySelectorAll('.nh-tile.done').length`)) === 0, await statusText());
+    check(`${label}: ...and the Find kite gives a little bounce: "this one"`, await js(`document.querySelector('.nh-target-kite').classList.contains('nh-bump')`));
+    check(`${label}: no colour comes twice until all eight are used, and next numbers never share one`, await js(`(() => { const byN = {}; document.querySelectorAll('.nh-tile').forEach(t => { byN[+t.querySelector('.nh-num').textContent] = t.querySelector('.nh-diamond').getAttribute('fill'); }); const c = []; for (let n = 1; n <= ${expected}; n++) c.push(byN[n]); return c.every((x, i) => i === 0 || x !== c[i - 1]) && new Set(c.slice(0, 8)).size === Math.min(8, c.length); })()`));
     await js(`document.querySelector('.nh-hint').click()`);
     check(`${label}: Show Me circles the next number`, await js(`[...document.querySelectorAll('.nh-tile.hinting')].map(t => t.textContent).join() === '1'`) && (await statusText()) === '1 is circled.');
     if (step === 8) await shot('20-nh-hint');
@@ -655,6 +657,18 @@ try {
   }
   check('Hindi word search: every level builds without error', true, (await stress()).toFixed(2) + ' ms each');
   await play('tilematch', 30);
+  {
+    // (threes) two the same, then one that is not: only that one shakes, the two stay picked
+    const faces = await js(`[...document.querySelectorAll('.tm-tile')].map(t => t.querySelector('.tm-face').textContent)`);
+    const same = faces.map((f, i) => f === faces[0] ? i : -1).filter(i => i >= 0), odd = faces.findIndex(f => f !== faces[0]);
+    const tapTile = async i => { await js(`document.querySelectorAll('.tm-tile')[${i}].click()`); await sleep(350); };
+    // (the guided start may already have picked up the first one for the player)
+    if (!(await js(`document.querySelectorAll('.tm-tile.picked').length`))) await tapTile(same[0]);
+    await tapTile(same[1]);
+    await js(`document.querySelectorAll('.tm-tile')[${odd}].click()`); await sleep(100);
+    check('tile match threes: a wrong third tile shakes alone - the right two stay picked', await js(`document.querySelectorAll('.tm-tile.picked').length === 2 && document.querySelectorAll('.tm-tile')[${odd}].classList.contains('tm-nope')`), await statusText());
+    await play('tilematch', 30);
+  }
   {
     const tiles = await tmState();
     const classic = ['🍎', '🍇', '🚗', '⚽', '🎁', '🐢', '🌈', '🐱', '✈️'];
@@ -847,6 +861,9 @@ try {
       const wrong = (seq[0] + 1) % pads;
       await click(centres[wrong].x, centres[wrong].y);
       check(`${label}: a slip invites another look, with no "wrong"`, (await statusText()).startsWith('Not quite'), await statusText());
+      check(`${label}: a slip looks different from a right tap - the pad shakes, unlit; the dots empty; Watch Again glows`, await js(`!document.querySelector('.pt-pad.lit') && document.querySelectorAll('.pt-pad.pt-nope').length === 1 && document.querySelectorAll('.pt-dots .on').length === 0 && document.querySelector('.pt-watch').classList.contains('cue-look')`));
+      await click(centres[seq[0]].x, centres[seq[0]].y);
+      check(`${label}: after a slip, a pad tap does not light or count - Watch Again still glows`, await js(`!document.querySelector('.pt-pad.lit') && document.querySelector('.pt-watch').classList.contains('cue-look')`) && (await statusText()).startsWith('Not quite'));
       if (step === 0) { await sleep(100); await shot('42-pt-slip'); }
       seq = await watchAndRecord();
       check(`${label}: Watch Again replays the same length`, seq.length === from);
@@ -863,6 +880,7 @@ try {
         }
         if (len === from + 1 && step === 0) await shot('43-pt-round-done');
         if (len < to && !(await statusText()).startsWith('Well done')) check(`${label}: pattern ${len} completes`, false, await statusText());
+        if (len === from && len < to) check(`${label}: a pattern done - Watch glows: the way on`, await js(`document.querySelector('.pt-watch').classList.contains('cue-look')`));
       }
       check(`${label}: every pattern is new, not the last one made longer`, rounds.slice(1).some((r, i) => r.slice(0, rounds[i].length).join() !== rounds[i].join()), JSON.stringify(rounds));
       await sleep(2700);
@@ -1109,11 +1127,11 @@ try {
     await shot('60-col-kite');
     // The one gentle nudge: after a long while with nothing coloured, the chosen colour glows
     await js(`SG.current().nudge()`);
-    check('colouring: after a long pause with nothing coloured, the chosen colour glows - and that is all', (await js(`document.querySelectorAll('.col-swatch.cue-look').length`)) === 1 && (await statusText()).endsWith('Tap the picture.'));
+    check('colouring: after a long pause with nothing coloured, the picture glows - the thing to touch - and that is all', (await js(`document.querySelectorAll('.col-picture-box.cue-look').length`)) === 1 && (await js(`document.querySelectorAll('.col-swatch.cue-look').length`)) === 0 && (await statusText()).endsWith('Tap the picture.'));
     {
       const pts = await js(PART_POINTS);
       await click(pts[1].x, pts[1].y);
-      check('colouring: colouring anything clears the glow', (await js(`document.querySelectorAll('.col-swatch.cue-look').length`)) === 0);
+      check('colouring: colouring anything clears the glow', (await js(`document.querySelectorAll('.cue-look').length`)) === 0);
     }
 
     await play('colouring', flowerIndex);
@@ -1604,6 +1622,18 @@ try {
       c = await cues();
       check('diya help 3: the hand slides the way', c.ring === 1 && c.hand === 1, JSON.stringify(c));
       await shot('123b-dy-cue-hand');
+    }
+    // A touch that lights nothing (a tap on the far diya): the next dot pulses, and the help comes
+    await play('diya', 20);
+    {
+      const path = await js(`SG.current().peek()`);
+      const far = path.findIndex((p, i) => i > 2 && p.diya >= 0);
+      await click(path[far].x, path[far].y);
+      await sleep(150);
+      check('diya: a tap on the far diya lights nothing - the next dot pulses: "start here"', (await litDiyas()) === 1 && await js(`!!document.querySelector('.dy-dot.dy-pulse')`));
+      await click(path[far].x, path[far].y);
+      await sleep(150);
+      check('diya: two touches that lit nothing bring the help', await js(`document.querySelectorAll('.dy-cue-glow, .dy-cue-ring').length > 0`));
     }
     await play('diya', 20);
     await js(`document.querySelector('.dy-board').focus()`);

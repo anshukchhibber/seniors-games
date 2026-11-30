@@ -11,7 +11,9 @@
 //   - is every word dark enough against what is behind it (contrast)
 //   - does every button have a name a screen reader can say
 //   - is any English left showing in another language (a phrase nobody translated)
-// and saves a screenshot of every screen to tests/.output/audit/<size>/<lang>/.
+// It looks at home, settings, the language and Levels pages, and each game's first-time page,
+// first level (with its guided help), the help's drawn hand, last level, finish and How to play.
+// It saves a screenshot of every screen to tests/.output/audit/<size>/<lang>/.
 // It writes tests/.output/audit/findings-<sizes>.json and prints a summary.
 // To sweep faster, run a few at once, each on its own port:
 //     SIZES=desktop,tablet-landscape PORT=9341 node tests/ux-audit.mjs
@@ -116,10 +118,15 @@ ws.addEventListener('message', ev => {
     errors.push(msg.params.exceptionDetails.exception?.description || msg.params.exceptionDetails.text);
   }
 });
+// (a call the browser never answers - a screenshot can wait forever for a frame in a hidden
+// browser - fails after 20 s instead of stopping the whole sweep)
 function send(method, params = {}) {
   const id = nextId++;
   ws.send(JSON.stringify({ id, method, params }));
-  return new Promise((resolve, reject) => waiting.set(id, { resolve, reject }));
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => { waiting.delete(id); reject(new Error('no answer to ' + method)); }, 20000);
+    waiting.set(id, { resolve: v => { clearTimeout(timer); resolve(v); }, reject: e => { clearTimeout(timer); reject(e); } });
+  });
 }
 async function js(expression) {
   const r = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
@@ -130,9 +137,10 @@ let visit = 0;
 async function go(hash) {
   await send('Page.navigate', { url: BASE + '?v=' + (++visit) + hash });
   await sleep(200);
-  for (let i = 0; i < 50; i++) {
+  // (up to 10 s: a busy machine - or two sweeps at once - can be slow)
+  for (let i = 0; i < 100; i++) {
     try {
-      if (await js(`document.readyState === 'complete' && document.getElementById('view').children.length > 0`)) break;
+      if (await js(`document.readyState === 'complete' && typeof SG.current === 'function' && document.getElementById('view').children.length > 0`)) break;
     } catch { /* still loading */ }
     await sleep(100);
   }
@@ -323,8 +331,10 @@ async function measure(size, lang, screen, smallestAllowed) {
   findings.push({ size, lang, screen, kind: 'metrics', ...m.metrics });
   const dir = join(OUT, size, lang);
   mkdirSync(dir, { recursive: true });
-  const shot = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
-  writeFileSync(join(dir, screen + '.png'), Buffer.from(shot.data, 'base64'));
+  try {
+    const shot = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
+    writeFileSync(join(dir, screen + '.png'), Buffer.from(shot.data, 'base64'));
+  } catch (e) { findings.push({ size, lang, screen, kind: 'no-screenshot', what: String(e.message).slice(0, 100) }); }
 }
 
 try {
@@ -348,20 +358,28 @@ try {
       await go('#/settings'); await at('settings');
       await go('#/language'); await at('language');
       await go('#/levels'); await at('levels');
-      for (const key of games) {
+      for (const key of games) try {
         // the first-time page
         await js(`localStorage.removeItem('sg.seen.${key}')`);
         await go('#/' + key); await at(key + '-0-first-time');
         await js(`localStorage.setItem('sg.seen.${key}', '1')`);
         // the game at its first and last step, and its finish
         await go('#/' + key); await at(key + '-1-start');
+        // the strongest help (the drawn hand), as a stuck player would see it - in the games that have it
+        if (await js(`!!(SG.current().help && SG.current().help.show)`)) {
+          await js(`SG.current().help.show(3)`); await sleep(1200); await at(key + '-1b-help-hand');
+        }
         await js(`SG.current().step(99)`); await sleep(400); await at(key + '-2-last-step');
         await js(`SG.current().finish()`); await sleep(900); await at(key + '-3-finish'); // (after the panel's fade-in)
         // How to play, from inside the game
         await js(`location.hash = '#/${key}/howto'`); await sleep(400); await at(key + '-4-howto');
+      } catch (e) {
+        // one screen that would not load must not stop the sweep: noted, and on to the next game
+        findings.push({ size, lang, screen: key, kind: 'error', what: String(e.message).slice(0, 200) });
       }
       const done = findings.filter(f => f.size === size && f.lang === lang && f.kind !== 'metrics').length;
       console.log(`${size} ${lang}: ${done} findings  (${Math.round((Date.now() - started) / 1000)}s)`);
+      writeFileSync(join(OUT, 'findings-' + RUN + '.json'), JSON.stringify({ errors, findings }, null, 1)); // (kept as it goes)
     }
   }
   await send('Page.setFontSizes', { fontSizes: { standard: 16, fixed: 13 } });

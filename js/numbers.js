@@ -107,8 +107,11 @@
       cueArea = el('span', { class: 'nh-cue-area', 'aria-hidden': 'true' });
       board.appendChild(cueArea);
       SG.withSeed(level.seed * 100 + count, function () {
+        // each number's colour: all eight before any comes again, and never the same as the
+        // number before - so "the kite the colour of the Find kite" points the way
+        const palette = SG.shuffle(KITE_COLOURS.slice());
         SG.shuffle(numbers).forEach(function (n, i) {
-          const colour = KITE_COLOURS[SG.rand(KITE_COLOURS.length)];
+          const colour = palette[(n - 1) % palette.length];
           const button = el('button', { class: 'nh-tile pressable', type: 'button' }, [
             kite(colour),
             el('span', { class: 'nh-num', text: SG.num(n) }),
@@ -180,6 +183,12 @@
         // Not the next number. Nothing is marked wrong - the player is simply told what they
         // pressed and what to look for, in the same calm voice as everything else.
         statusEl.textContent = t('nh.other', SG.num(tile.n), SG.num(next));
+        if (!SG.reducedMotion()) {
+          const find = targetKite.parentNode;
+          find.classList.remove('nh-bump');
+          void find.offsetWidth; // (so it bounces again)
+          find.classList.add('nh-bump');
+        }
         SG.track.count('miss');
         SG.sound.tap();
         help.miss();

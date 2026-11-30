@@ -3,6 +3,9 @@
 **Date:** 28 November 2026 · **By:** Anshuk Chhibber, with Claude · **Build:** the uncommitted
 nine-language work on top of commit `2ac318e`
 
+> **Follow-up, 30 November 2026:** an accessibility and intuitiveness audit of the live version,
+> with levels and help in every game, is in [ux-audit-2026-11-30.md](ux-audit-2026-11-30.md).
+
 ## In short
 
 The app was already in good shape: every game passes its playtest, nothing is unlabelled for a

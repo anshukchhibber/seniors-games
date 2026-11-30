@@ -340,7 +340,7 @@
 
       const undoBtn = SG.iconButton('btn btn-secondary col-undo', 'undo', t('col.undo'));
       SG.onTap(undoBtn, undo);
-      const finishBtn = SG.iconButton('btn col-finish', 'check', t('col.finish'));
+      const finishBtn = SG.iconButton('btn col-finish', 'picture', t('col.finish')); // (not the tick: that means "chosen" on the colours)
       SG.onTap(finishBtn, finish);
       tools = el('div', { class: 'col-tools' }, [undoBtn, finishBtn]);
 
@@ -397,7 +397,7 @@
         fills[n.getAttribute('data-part')] = colour;
         n.setAttribute('fill', colour);
       });
-      swatches.forEach(function (b) { b.classList.remove('cue-look'); });
+      pictureBox.classList.remove('cue-look');
       if (e && nodes.length === 1) spread(node, before[0], e);
       SG.sound.good(SG.rand(8));
       statusEl.textContent = t('col.colour', colourName(colour));
@@ -531,8 +531,7 @@
     function nudge() {
       if (finished || coloured() || !swatches) return;
       if (!stage.isConnected || stage.closest('[hidden]')) { nudgeTimer = setTimeout(nudge, 5000); return; }
-      const chosen = swatches[COLOURS.findIndex(function (c) { return c.value === colour; })];
-      if (chosen) chosen.classList.add('cue-look');
+      pictureBox.classList.add('cue-look'); // the picture: the thing to touch
       statusEl.textContent = t('col.colour', colourName(colour));
     }
 

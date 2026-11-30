@@ -332,13 +332,23 @@ words too alike). `node tests/level-sheet.mjs sorting` (or `wordsearch`) writes
 the grid itself - for a native speaker to read and mark up.
 
 `node tests/ux-audit.mjs` only looks, but looks everywhere: every screen (home, settings,
-language, and each game's first-time page, first and last step, finish and How to play) at nine
-screen sizes - including phones at the height their browser leaves, and "large text" switched on -
+language, Levels, and each game's first-time page, first level, the help's drawn hand, last level,
+finish and How to play) at nine screen sizes - including phones at the height their browser leaves, and "large text" switched on -
 in all nine languages. It measures what a player would notice: anything off the screen or cut
 off, words spilling out of their button or lying over each other, buttons smaller than the rules
 allow, text under 19px, contrast, buttons without a name for a screen reader, and English left in
 another language. Screenshots and `findings-*.json` go to `tests/.output/audit/`. It takes about
 40 minutes; `SIZES=phone-in-browser LANGS=ta,ur node tests/ux-audit.mjs` runs part of it (and
 `GAMES=sorting` just some games; `GAMES=none` only the pages that are not games), and
-two can run at once with different `PORT=`s. The findings of the November 2026 audit, and what
-was done about them, are in `docs/ux-audit-2026-11.md`.
+two can run at once with different `PORT=`s.
+
+`node tests/a11y-audit.mjs` checks what a screen reader, a keyboard, "reduce motion" and big text
+meet on every screen: names and roles from the browser's own accessibility tree, each language
+marked, page titles and headings, the status line announced, Tab through everything with a focus
+ring that always shows and is never hidden, Enter on each game's first piece, what still moves
+with "reduce motion", and text at 200% and with WCAG's wider spacing. It writes
+`tests/.output/a11y/findings.json` (about 15 minutes; `LANGS=ur GAMES=sorting` runs part).
+
+The audits and what was done about them: `docs/ux-audit-2026-11.md` (28 November 2026, before the
+nine languages went live) and `docs/ux-audit-2026-11-30.md` (30 November: accessibility, and how
+intuitive each game is for someone who cannot read).

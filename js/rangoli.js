@@ -178,7 +178,7 @@
 
       const undoBtn = SG.iconButton('btn btn-secondary rg-undo', 'undo', t('col.undo'));
       SG.onTap(undoBtn, undo);
-      const finishBtn = SG.iconButton('btn rg-finish', 'check', t('col.finish'));
+      const finishBtn = SG.iconButton('btn rg-finish', 'picture', t('col.finish')); // (not the tick: that means "chosen" on the colours)
       SG.onTap(finishBtn, finish);
 
       layoutEl = el('div', { class: 'col-layout rg-layout' }, [
@@ -248,7 +248,7 @@
         if (!SG.reducedMotion()) node.classList.add('rg-new');
         design.appendChild(node);
       });
-      swatches.forEach(function (b) { b.classList.remove('cue-look'); });
+      if (boardBox) boardBox.classList.remove('cue-look');
       SG.sound.good(points[p].ring + SHAPE_KEYS.indexOf(shape));
       status();
     }
@@ -382,8 +382,7 @@
     function nudge() {
       if (finished || stamps.length || !swatches) return;
       if (!stage.isConnected || stage.closest('[hidden]')) { nudgeTimer = setTimeout(nudge, 5000); return; }
-      const chosen = swatches[colours.findIndex(function (c) { return c.value === colour; })];
-      if (chosen) chosen.classList.add('cue-look');
+      boardBox.classList.add('cue-look'); // the floor: the thing to touch
       status();
     }
 
@@ -417,7 +416,8 @@
     };
   }
 
-  // A floor with a flower of petals and dots. `opts.demo`: a hand taps the floor.
+  // A floor with a flower of petals and dots. `opts.demo`: a hand taps the floor, and red petals
+  // appear all the way round.
   function illustration(opts) {
     const stamps = [
       { p: 0, shape: 'dot', colour: '#FFD54F' },
@@ -433,7 +433,20 @@
     board.setAttribute('width', 88);
     board.setAttribute('height', 88);
     const parts = [board];
-    if (opts && opts.demo) parts.push(SG.demoHand(76, 30, 'tap'));
+    if (opts && opts.demo) {
+      // the tap's mark appears all the way round as the finger presses - the game's one idea, shown
+      const points = guidePoints(8);
+      const tip = { x: (76 - 16) / 88 * 200 - 100, y: (30 - 1) / 88 * 200 - 100 }; // (the fingertip, on the floor)
+      let near = 0, nearest = Infinity;
+      points.forEach(function (p, i) {
+        const d = Math.hypot(p.r * Math.sin(p.a * Math.PI / 180) - tip.x, -p.r * Math.cos(p.a * Math.PI / 180) - tip.y);
+        if (d < nearest) { nearest = d; near = i; }
+      });
+      const appear = svg('g', { class: 'demo-fill-in' });
+      stampNodes({ p: near, shape: 'petal', colour: '#E53935' }, 8, points).forEach(function (node) { appear.appendChild(node); });
+      board.querySelector('.rg-design').appendChild(appear);
+      parts.push(SG.demoHand(76, 30, 'tap'));
+    }
     return svg('svg', { class: 'illus', viewBox: '0 0 120 90', 'aria-hidden': 'true' }, parts);
   }
 

@@ -997,7 +997,7 @@
       svg('path', { d: 'M86 46L104 48V52L86 51Z', fill: '#9AA5B1', stroke: INK, 'stroke-width': 1.5 }),
       svg('rect', { x: 101, y: 45, width: 16, height: 7, rx: 3.5, fill: '#6D4C41', stroke: INK, 'stroke-width': 1.5 }),
       svg('path', { d: 'M38 44L41 60Q42 64 47 64H77Q82 64 83 60L86 44A24 8 0 0 1 38 44Z', fill: '#B8C2CC', stroke: INK, 'stroke-width': 2, 'stroke-linejoin': 'round' }),
-      svg('ellipse', { cx: 62, cy: 44, rx: 24, ry: 8, fill: '#C98C58', stroke: INK, 'stroke-width': 2 }),
+      svg('ellipse', { cx: 62, cy: 44, rx: 24, ry: 8, fill: '#9FD3EE', stroke: INK, 'stroke-width': 2 }), // water, on the boil
       svg('path', { d: 'M54 34c-3-4 3-6 0-10M62 34c-3-4 3-6 0-10M70 34c-3-4 3-6 0-10', fill: 'none', class: 'stroke-accent', 'stroke-width': 2.5, 'stroke-linecap': 'round' })
     ];
     return svg('svg', { class: 'illus', viewBox: '0 0 120 90', 'aria-hidden': 'true' }, parts.concat(demo

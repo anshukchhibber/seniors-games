@@ -216,24 +216,34 @@
       }
       if (phase === 'showing') return; // the pattern is still being shown; a stray touch changes nothing
       if (slipped) {
-        light(i, TAP_LIGHT_MS);
-        help.miss();
+        watchBtn.classList.add('cue-look'); // (already said once: Watch Again is the way on)
         return;
       }
       const now = Date.now();
       if (i === lastPad && now - lastTap < DOUBLE_TAP_MS) return;
       lastPad = i;
       lastTap = now;
-      light(i, TAP_LIGHT_MS);
 
       if (sequence[entered] !== i) {
-        // Not a failure - just an invitation to see it again.
+        // Not a failure - just an invitation to see it again. It must look different from a right
+        // tap: the pad gives a little shake (no light, no note), the dots empty, and Watch Again glows.
         slipped = true;
+        const pad = padEls[i];
+        if (!SG.reducedMotion()) {
+          pad.classList.remove('pt-nope');
+          void pad.offsetWidth; // (so the shake plays again)
+          pad.classList.add('pt-nope');
+        }
+        SG.sound.tap();
+        entered = 0;
+        drawDots();
         statusEl.textContent = t('pt.slip');
         SG.track.count('miss');
         help.miss();
+        watchBtn.classList.add('cue-look');
         return;
       }
+      light(i, TAP_LIGHT_MS);
 
       entered++;
       drawDots();
@@ -256,6 +266,7 @@
       fresh();
       phase = 'ready';
       setWatch(t('pt.watch'), true);
+      watchBtn.classList.add('cue-look'); // the way on: Watch (not counted as help)
       statusEl.textContent = t('pt.roundDone', length);
       timers.later(function () { SG.sound.found(); }, TAP_LIGHT_MS);
     }
